@@ -131,6 +131,8 @@ class CarHarness(EnumBase):
   hyundai_p = BaseCarHarness("Hyundai P connector")
   hyundai_q = BaseCarHarness("Hyundai Q connector")
   hyundai_r = BaseCarHarness("Hyundai R connector")
+  hyundai_s = BaseCarHarness("Hyundai S connector")
+  hyundai_t = BaseCarHarness("Hyundai T connector")
   custom = BaseCarHarness("Developer connector")
   obd_ii = BaseCarHarness("OBD-II connector", parts=[Cable.long_obdc_cable], has_connector=False)
   gm = BaseCarHarness("GM connector", parts=[Accessory.harness_box])
@@ -148,7 +150,6 @@ class CarHarness(EnumBase):
 
   # custom harness
   honda_clarity = BaseCarHarness("Honda Nidec connector + Honda Clarity Proxy Board")
-  hyundai_s = BaseCarHarness("Hyundai S connector")
 
 
 class Device(EnumBase):
