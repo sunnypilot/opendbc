@@ -144,6 +144,10 @@ class TestToyotaSafetyBase(common.CarSafetyTest, common.LongitudinalAccelSafetyT
           pkt = libsafety_py.make_CANPacket(0x750, 0, msg)
           self.assertEqual(allowed, self._tx(pkt), f"{msg.hex()} feature_on={feature_on}")
 
+        # standard tester present is always allowed, even with enhanced BSM enabled
+        tester_present = libsafety_py.make_CANPacket(0x750, 0, b"\x0F\x02\x3E\x00\x00\x00\x00\x00")
+        self.assertEqual(addr_allowed, self._tx(tester_present), f"tester present feature_on={feature_on}")
+
         if not allowed:
           continue
 
