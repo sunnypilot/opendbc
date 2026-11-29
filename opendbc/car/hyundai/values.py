@@ -776,6 +776,8 @@ class CAR(Platforms):
   KIA_SPORTAGE_HEV_2026 = HyundaiCanFDPlatformConfig(
     [
       HyundaiCarDocs("Kia Sportage Hybrid 2026", car_parts=CarParts.common([CarHarness.hyundai_n])),
+      HyundaiCarDocs("Kia Sportage Hybrid (with HDA II & LFA2) 2027", "Highway Driving Assist II & Lane Follow Assist 2",
+                     car_parts=CarParts.common([CarHarness.hyundai_t])),
     ],
     CarSpecs(wheelbase=2.756, steerRatio=13.7),
   )
@@ -818,7 +820,10 @@ class CAR(Platforms):
     {Bus.pt: "hyundai_canfd_generated", Bus.radar: "hyundai_radar_3a5_3c4_generated"},
   )
   KIA_SORENTO_2024 = HyundaiCanFDPlatformConfig(
-    [HyundaiCarDocs("Kia Sorento (without HDA II) 2024-25", car_parts=CarParts.common([CarHarness.hyundai_a]))],
+    [
+      HyundaiCarDocs("Kia Sorento (without HDA II) 2024-25", car_parts=CarParts.common([CarHarness.hyundai_a])),
+      HyundaiCarDocs("Kia Sorento (without HDA II, Middle East only) 2024", car_parts=CarParts.common([CarHarness.hyundai_s])),
+    ],
     KIA_SORENTO_4TH_GEN.specs,
   )
 

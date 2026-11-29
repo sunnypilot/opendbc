@@ -2689,6 +2689,16 @@
     ],
     "package": "Smart Cruise Control (SCC)"
   },
+  "Kia Sorento (without HDA II, Middle East only) 2024": {
+    "platform": "KIA_SORENTO_2024",
+    "make": "Kia",
+    "brand": "hyundai",
+    "model": "Sorento (without HDA II, Middle East only)",
+    "year": [
+      "2024"
+    ],
+    "package": "Smart Cruise Control (SCC)"
+  },
   "Kia Sorento Hybrid 2021-23": {
     "platform": "KIA_SORENTO_HEV_4TH_GEN",
     "make": "Kia",
@@ -2762,6 +2772,16 @@
       "2026"
     ],
     "package": "Smart Cruise Control (SCC)"
+  },
+  "Kia Sportage Hybrid (with HDA II & LFA2) 2027": {
+    "platform": "KIA_SPORTAGE_HEV_2026",
+    "make": "Kia",
+    "brand": "hyundai",
+    "model": "Sportage Hybrid (with HDA II & LFA2)",
+    "year": [
+      "2027"
+    ],
+    "package": "Highway Driving Assist II & Lane Follow Assist 2"
   },
   "Kia Sportage Plug-in Hybrid 2023": {
     "platform": "KIA_SPORTAGE_5TH_GEN",
