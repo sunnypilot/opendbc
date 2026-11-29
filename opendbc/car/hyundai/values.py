@@ -775,6 +775,8 @@ class CAR(Platforms):
   KIA_SPORTAGE_HEV_2026 = HyundaiCanFDPlatformConfig(
     [
       HyundaiCarDocs("Kia Sportage Hybrid 2026", car_parts=CarParts.common([CarHarness.hyundai_n])),
+      HyundaiCarDocs("Kia Sportage Hybrid (with HDA II & LFA2) 2027", "Highway Driving Assist II & Lane Follow Assist 2",
+                     car_parts=CarParts.common([CarHarness.hyundai_t])),
     ],
     CarSpecs(wheelbase=2.756, steerRatio=13.7),
   )

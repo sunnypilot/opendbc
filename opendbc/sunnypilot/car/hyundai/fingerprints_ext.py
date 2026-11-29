@@ -230,6 +230,7 @@ FW_VERSIONS_EXT = {
   CAR.KIA_SPORTAGE_HEV_2026: {
     (Ecu.fwdCamera, 0x7c4, None): [
       b'\xf1\x00NQ51.011.021.012551000HKP_NQ524_50509099211P1110',
+      b'\xf1\x00NQ51.011.041.012621000HKP_NQ524_60212099211P1120',
     ],
     (Ecu.fwdRadar, 0x7d0, None): [
       b'\xf1\x00NQ5__               1.00 1.04 99110CH100          ',
