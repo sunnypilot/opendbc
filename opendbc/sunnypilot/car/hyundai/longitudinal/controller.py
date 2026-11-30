@@ -10,7 +10,6 @@ from collections import deque
 from dataclasses import dataclass
 
 from opendbc.car import structs, DT_CTRL
-from opendbc.car.interfaces import CarStateBase
 from opendbc.car.hyundai.values import CarControllerParams, HyundaiFlags
 from opendbc.sunnypilot.car.hyundai.longitudinal.config import SCC14Family
 from opendbc.sunnypilot.car.hyundai.longitudinal.helpers import get_car_config, jerk_limited_integrator
@@ -112,7 +111,7 @@ class LongitudinalController:
     upper_cap, lower_cap = self._jerk_caps(velocity, long_control_state)
     return min(upper, upper_cap), min(lower, lower_cap)
 
-  def calculate_jerk(self, CC: structs.CarControl, CS: CarStateBase, long_control_state: LongCtrlState) -> None:
+  def calculate_jerk(self, CC: structs.CarControl, CS, long_control_state: LongCtrlState) -> None:
     if not self.enabled:
       self.jerk_upper = 3.0 if long_control_state == LongCtrlState.pid else 1.0
       self.jerk_lower = 5.0
@@ -143,7 +142,7 @@ class LongitudinalController:
       self.actual_accel = self.desired_accel
     self.accel_last = self.actual_accel
 
-  def calculate_comfort_band(self, CC: structs.CarControl, CS: CarStateBase) -> None:
+  def calculate_comfort_band(self, CC: structs.CarControl, CS) -> None:
     self.comfort_band_upper = self.comfort_band_lower = 0.0
     if not self.enabled or not CC.longActive:
       return
@@ -168,7 +167,7 @@ class LongitudinalController:
       dec_cmd_act=self.enabled and self.stopping and self.car_config.stop_dec_cmd_act,
     )
 
-  def update(self, CC: structs.CarControl, CS: CarStateBase) -> None:
+  def update_longitudinal(self, CC: structs.CarControl, CS) -> None:
     long_control_state = CC.actuators.longControlState
     self.accel_cmd = CC.actuators.accel
     self.lead_distance_bars = CC.hudControl.leadDistanceBars

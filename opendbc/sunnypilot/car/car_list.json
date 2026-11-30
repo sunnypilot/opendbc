@@ -2034,6 +2034,17 @@
     ],
     "package": "All"
   },
+  "Hyundai Tucson (without HDA II) 2025-26": {
+    "platform": "HYUNDAI_TUCSON_4TH_GEN",
+    "make": "Hyundai",
+    "brand": "hyundai",
+    "model": "Tucson (without HDA II)",
+    "year": [
+      "2025",
+      "2026"
+    ],
+    "package": "Smart Cruise Control (SCC)"
+  },
   "Hyundai Tucson Diesel 2019": {
     "platform": "HYUNDAI_TUCSON",
     "make": "Hyundai",
@@ -2527,6 +2538,27 @@
       "2021",
       "2022",
       "2023"
+    ],
+    "package": "Smart Cruise Control (SCC)"
+  },
+  "Kia Sorento (without HDA II) 2024-25": {
+    "platform": "KIA_SORENTO_2024",
+    "make": "Kia",
+    "brand": "hyundai",
+    "model": "Sorento (without HDA II)",
+    "year": [
+      "2024",
+      "2025"
+    ],
+    "package": "Smart Cruise Control (SCC)"
+  },
+  "Kia Sorento (without HDA II, Middle East only) 2024": {
+    "platform": "KIA_SORENTO_2024",
+    "make": "Kia",
+    "brand": "hyundai",
+    "model": "Sorento (without HDA II, Middle East only)",
+    "year": [
+      "2024"
     ],
     "package": "Smart Cruise Control (SCC)"
   },
@@ -4076,7 +4108,7 @@
     ],
     "package": "All"
   },
-  "Toyota Sienna 2021-23": {
+  "Toyota Sienna 2021-26": {
     "platform": "TOYOTA_SIENNA_4TH_GEN",
     "make": "Toyota",
     "brand": "toyota",
@@ -4084,7 +4116,10 @@
     "year": [
       "2021",
       "2022",
-      "2023"
+      "2023",
+      "2024",
+      "2025",
+      "2026"
     ],
     "package": "All"
   },

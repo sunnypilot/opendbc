@@ -68,7 +68,7 @@ class ControllerTest(unittest.TestCase):
 
   def step(self, accel, state=LongCtrlState.pid):
     self.CC.actuators.accel, self.CC.actuators.longControlState = accel, state
-    self.controller.update(self.CC, self.CS)
+    self.controller.update_longitudinal(self.CC, self.CS)
     return self.controller.tuning
 
   def hold(self, accel):
