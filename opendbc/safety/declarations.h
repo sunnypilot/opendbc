@@ -33,6 +33,7 @@
 #define SAFETY_HYUNDAI_CANFD 28U
 #define SAFETY_RIVIAN 33U
 #define SAFETY_VOLKSWAGEN_MEB 34U
+#define SAFETY_FCA_ATLANTIS 39U
 
 // Safety modes available only in debug builds
 #ifdef ALLOW_DEBUG
@@ -362,6 +363,17 @@ typedef struct {
   bool controls_allowed_lateral;
   bool heartbeat_engaged_mads;                 // MADS enabled, passed in heartbeat USB command
   uint32_t heartbeat_engaged_mads_mismatches;  // count of mismatches between heartbeat_engaged_mads and controls_allowed_lateral
+
+  // fca_atlantis torque winddown: the last LKA_COMMAND_2 torque allowed while engaged and when, and the last allowed
+  // since (0 when there's no winddown)
+  int fca_atlantis_engaged_torque;
+  uint32_t fca_atlantis_ts_engaged;
+  int fca_atlantis_winddown_torque;
+  bool fca_atlantis_in_winddown;  // the last allowed LKA_COMMAND_2 was a winddown frame
+  // fca_atlantis LKA_COMMAND: one 1/4 scale copy of the last LKA_COMMAND_2 may be sent
+  bool fca_atlantis_lka_copy_pending;
+  int fca_atlantis_lka_copy_torque;
+  bool fca_atlantis_lka_copy_steer_req;
 } SafetyState;
 
 typedef struct {
@@ -454,6 +466,7 @@ int set_safety_hooks(uint16_t mode, uint16_t param);
 
 extern const safety_hooks chrysler_cusw_hooks;
 extern const safety_hooks alloutput_hooks;
+extern const safety_hooks fca_atlantis_hooks;
 extern const safety_hooks subaru_preglobal_hooks;
 extern const safety_hooks volkswagen_mlb_hooks;
 extern const safety_hooks volkswagen_pq_hooks;
