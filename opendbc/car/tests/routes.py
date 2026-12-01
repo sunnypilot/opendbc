@@ -407,5 +407,5 @@ routes = [
   CarTestRoute("34b196abd2f01c39/00000124--5e041abe8a", HYUNDAI.KIA_SORENTO_2024, segment=4),  # 2024, ccNC, LFA steering, openpilot longitudinal
   CarTestRoute("415d7fc6ef23a1a0/00000000--a4bc2d5b94", HYUNDAI.KIA_SORENTO_2024, segment=15),  # 2024, ccNC, LKA steering
   CarTestRoute("8bae07514ce06ad4/00000008--9f43d90441", CHRYSLER.RAM_HD_5TH_GEN),  # 2024 Ram HD with alt cruise buttons
-  CarTestRoute("3792d010590cb83a/00000003--15e281760e", HONDA.ACURA_MDX_3G ), # 2020, Hybrid  
+  CarTestRoute("3792d010590cb83a/00000003--15e281760e", HONDA.ACURA_MDX_3G), # 2020, Hybrid  
 ]
