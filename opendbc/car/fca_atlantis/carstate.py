@@ -7,8 +7,8 @@ from opendbc.car.fca_atlantis.values import DBC, CanBus, CarControllerParams
 
 
 class CarState(CarStateBase):
-  def __init__(self, CP):
-    super().__init__(CP)
+  def __init__(self, CP, CP_SP):
+    super().__init__(CP, CP_SP)
     self.frame = 0
     self.CCP = CarControllerParams(CP)
     can_define = CANDefine(DBC[CP.carFingerprint][Bus.pt])
@@ -16,11 +16,12 @@ class CarState(CarStateBase):
     self.lka_status = 0
     self.button_counter = 0
 
-  def update(self, can_parsers) -> structs.CarState:
+  def update(self, can_parsers) -> tuple[structs.CarState, structs.CarStateSP]:
     pt_cp = can_parsers[Bus.pt]
     pt_cam = can_parsers[Bus.cam]
 
     ret = structs.CarState()
+    ret_sp = structs.CarStateSP()
 
     self.parse_wheel_speeds(ret,
       pt_cp.vl["ABS_1"]["WHEEL_SPEED_FL"],
@@ -67,10 +68,10 @@ class CarState(CarStateBase):
     ret.seatbeltUnlatched = bool(pt_cp.vl["BCM_2"]["SEATBELT_UNBUCKLED_FL"])
 
     self.frame += 1
-    return ret
+    return ret, ret_sp
 
   @staticmethod
-  def get_can_parsers(CP):
+  def get_can_parsers(CP, CP_SP):
 
     # manually configure some optional and variable-rate/edge-triggered messages
     pt_messages, cam_messages = [], []

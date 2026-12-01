@@ -9,8 +9,8 @@ from opendbc.car.fca_atlantis.values import CanBus, CarControllerParams
 
 
 class CarController(CarControllerBase):
-  def __init__(self, dbc_names, CP):
-    super().__init__(dbc_names, CP)
+  def __init__(self, dbc_names, CP, CP_SP):
+    super().__init__(dbc_names, CP, CP_SP)
     self.CCP = CarControllerParams(CP)
     self.CANBUS = CanBus(CP)
     self.packer_pt = CANPacker(dbc_names[Bus.pt])
@@ -24,7 +24,7 @@ class CarController(CarControllerBase):
     self.button_counter_last = 0
     self.frame = 0
 
-  def update(self, CC, CS, now_nanos):
+  def update(self, CC, CC_SP, CS, now_nanos):
     actuators = CC.actuators
     can_sends = []
 
