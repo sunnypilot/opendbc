@@ -1,12 +1,5 @@
 from opendbc.car.common.conversions import Conversions as CV
-from opendbc.car.tesla.values import CANBUS, CarControllerParams, TeslaFlags
-
-
-def get_steer_ctrl_type(flags: int, ctrl_type: int) -> int:
-  if flags & TeslaFlags.FSD_14:
-    return {1: 2, 2: 1}.get(ctrl_type, ctrl_type)
-  else:
-    return ctrl_type
+from opendbc.car.tesla.values import CANBUS, CarControllerParams
 
 
 class TeslaCAN:
@@ -14,15 +7,11 @@ class TeslaCAN:
     self.CP = CP
     self.packer = packer
 
-  def create_steering_control(self, angle, enabled, control_type):
-    # On FSD 14+, ANGLE_CONTROL behavior changed to allow user winddown while actuating.
-    # with openpilot, after overriding w/ ANGLE_CONTROL the wheel snaps back to the original angle abruptly
-    # so we now use LANE_KEEP_ASSIST to match stock FSD.
-    # see carstate.py for more details
+  def create_steering_control(self, angle, enabled):
     values = {
       "DAS_steeringAngleRequest": -angle,
       "DAS_steeringHapticRequest": 0,
-      "DAS_steeringControlType": get_steer_ctrl_type(self.CP.flags, control_type if enabled else 0),
+      "DAS_steeringControlType": 1 if enabled else 0,  # ANGLE_CONTROL
     }
 
     return self.packer.make_can_msg("DAS_steeringControl", CANBUS.party, values)

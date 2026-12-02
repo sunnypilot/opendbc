@@ -84,18 +84,6 @@ static bool tesla_get_quality_flag_valid(const CANPacket_t *msg) {
   return valid;
 }
 
-static int tesla_get_steer_ctrl_type(const int ctrl_type) {
-  int steer_ctrl_type = ctrl_type;
-  if (safety_setup.tesla_fsd_14) {
-    if (ctrl_type == 1) {
-      steer_ctrl_type = 2;
-    } else {
-      steer_ctrl_type = 1;
-    }
-  }
-  return steer_ctrl_type;
-}
-
 static void tesla_latch_rising_edge(bool now, bool *prev, bool *latched, bool engaged) {
   if (now && !*prev && !engaged) {
     *latched = true;
@@ -109,16 +97,21 @@ static void tesla_latch_rising_edge(bool now, bool *prev, bool *latched, bool en
 static void tesla_rx_hook(const CANPacket_t *msg) {
   // Steering angle: (0.1 * val) - 819.2 in deg.
   if (msg_matches(msg, 0x370U, 0U)) {
+    const int TESLA_STEERING_DISENGAGE_TORQUE = 500;  // cNm
+
     // Store it 1/10 deg to match steering request
     const int angle_meas_new = from_offset(GET_BYTES_BE(msg, 4, 2) & 0x3FFFU, 8192);
     update_sample(&safety.angle_meas, angle_meas_new);
 
     const uint8_t hands_on_level = msg->data[4] >> 6;  // EPAS3S_handsOnLevel
+    const int torsion_bar_torque = from_offset(GET_BYTES_BE(msg, 2, 2) & 0x0FFFU, 2050);  // EPAS3S_torsionBarTorque in 0.01 Nm
     const uint8_t eac_status = msg->data[6] >> 5;  // EPAS3S_eacStatus
     const uint8_t eac_error_code = msg->data[2] >> 4;  // EPAS3S_eacErrorCode
 
-    // Disengage on normal user override, or if high angle rate fault from user overriding extremely quickly
-    safety.steering_disengage = (hands_on_level >= 3U) || ((eac_status == 0U) && (eac_error_code == 9U));
+    // Disengage on user override, high instantaneous torsion bar torque, or high angle rate fault from fast override
+    safety.steering_disengage = (hands_on_level >= 3U) ||
+                                safety_max_limit_check(torsion_bar_torque, TESLA_STEERING_DISENGAGE_TORQUE, -TESLA_STEERING_DISENGAGE_TORQUE) ||
+                                ((eac_status == 0U) && (eac_error_code == 9U));
   }
 
   if (msg_matches(msg, 0x3DFU, 1U)) {
@@ -188,7 +181,7 @@ static void tesla_rx_hook(const CANPacket_t *msg) {
   // DAS_steeringControl
   if (msg_matches(msg, 0x488U, 2U)) {
     uint8_t steering_control_type = msg->data[2] >> 5;  // DAS_steeringControlType
-    bool tesla_stock_lkas_now = steering_control_type == (uint8_t)tesla_get_steer_ctrl_type(2);  // "LANE_KEEP_ASSIST"
+    bool tesla_stock_lkas_now = steering_control_type == 2U;  // "LANE_KEEP_ASSIST"
 
     tesla_latch_rising_edge(tesla_stock_lkas_now, &safety.tesla_stock_lkas_prev, &safety.tesla_stock_lkas, safety.controls_allowed || safety.controls_allowed_lateral);
   }
@@ -227,18 +220,14 @@ static bool tesla_tx_hook(const CANPacket_t *msg) {
     // We use 1/10 deg as a unit here
     int desired_angle = from_offset(GET_BYTES_BE(msg, 0, 2) & 0x7FFFU, 16384);
     uint8_t steer_control_type = msg->data[2] >> 5;  // DAS_steeringControlType
-    const int angle_ctrl_type = tesla_get_steer_ctrl_type(1);
-    const int lkas_ctrl_type = tesla_get_steer_ctrl_type(2);
-    bool steer_control_enabled = (steer_control_type == (uint8_t)angle_ctrl_type) ||  // ANGLE_CONTROL
-                                 (steer_control_type == (uint8_t)lkas_ctrl_type);     // LANE_KEEP_ASSIST
+    bool steer_control_enabled = steer_control_type == 1U;  // ANGLE_CONTROL
 
     if (steer_angle_cmd_checks_vm(desired_angle, steer_control_enabled, TESLA_STEERING_LIMITS, TESLA_STEERING_PARAMS)) {
       violation = true;
     }
 
-    bool valid_steer_control_type = (steer_control_type == 0U) ||                        // NONE
-                                    (steer_control_type == (uint8_t)angle_ctrl_type) ||  // ANGLE_CONTROL
-                                    (steer_control_type == (uint8_t)lkas_ctrl_type);     // LANE_KEEP_ASSIST
+    bool valid_steer_control_type = (steer_control_type == 0U) ||  // NONE
+                                    (steer_control_type == 1U);    // ANGLE_CONTROL
     if (!valid_steer_control_type) {
       violation = true;
     }
@@ -334,9 +323,6 @@ static safety_config tesla_init(uint16_t param) {
     {0x2b9, 0, 8, .check_relay = true, .disable_static_blocking = true},  // DAS_control
     {0x27D, 0, 3, .check_relay = true, .disable_static_blocking = true},  // APS_eacMonitor
   };
-
-  const uint16_t TESLA_FLAG_FSD_14 = 2;
-  safety_setup.tesla_fsd_14 = GET_FLAG(param, TESLA_FLAG_FSD_14);
 
   SAFETY_UNUSED(param);
 #ifdef ALLOW_DEBUG
