@@ -6,7 +6,8 @@ from opendbc.car import DT_CTRL, gen_empty_fingerprint
 from opendbc.car.structs import CarParams
 from opendbc.car.volkswagen.carcontroller import HCAMitigation
 from opendbc.car.volkswagen.interface import CarInterface
-from opendbc.car.volkswagen.values import CAR, CanBus, CarControllerParams as CCP, NetworkLocation, VolkswagenFlagsSP, WMI, match_fw_to_car_fuzzy
+from opendbc.car.volkswagen.values import CAR, CarControllerParams as CCP, VolkswagenSafetyFlags, WMI, match_fw_to_car_fuzzy
+from opendbc.sunnypilot.car.volkswagen.values import VolkswagenFlagsSP
 from opendbc.car.volkswagen.fingerprints import FW_VERSIONS
 
 Ecu = CarParams.Ecu
@@ -33,43 +34,34 @@ class TestVolkswagenHCAMitigation(unittest.TestCase):
 
 class TestVolkswagenCarInterface(unittest.TestCase):
   @staticmethod
-  def _get_params_for_messages(messages_by_bus):
+  def _get_params(messages_by_bus, alpha_long=False):
     fingerprint = gen_empty_fingerprint()
     for bus, messages in messages_by_bus.items():
       for message in messages:
         fingerprint[bus][message] = 8
-    return CarInterface.get_params(CAR.AUDI_Q3_MK2, fingerprint, [], False, False, False)
+    CP = CarInterface.get_params(CAR.AUDI_Q3_MK2, fingerprint, [], alpha_long, False, False)
+    CP_SP = CarInterface.get_params_sp(CP, CAR.AUDI_Q3_MK2, fingerprint, [], alpha_long, False, False)
+    return CP, CP_SP
 
-  def test_mqb_cruise_control_only_detection(self):
-    fingerprint = gen_empty_fingerprint()
-    CAN = CanBus(fingerprint=fingerprint)
-
+  def test_mqb_cc_only_detection(self):
+    gateway = {1: (0x40,)}  # Airbag_01 on the alt bus: gateway harness, ACC side is bus 2
     cases = (
-      ("acc_present", {CAN.pt: (0x122,)}, 0),
-      ("cc_only_with_radar", {CAN.pt: (0x117,)}, VolkswagenFlagsSP.SP_CC_ONLY),
-      ("cc_only_without_radar", {}, VolkswagenFlagsSP.SP_CC_ONLY_NO_RADAR),
+      ("fwdCamera acc", {0: (0x122,)}, 0),
+      ("fwdCamera cc_only", {0: (0x117,)}, VolkswagenFlagsSP.CC_ONLY),
+      ("fwdCamera cc_only_no_radar", {}, VolkswagenFlagsSP.CC_ONLY_NO_RADAR),
+      ("gateway acc", {**gateway, 2: (0x12E,)}, 0),
+      ("gateway cc_only", {**gateway, 2: (0x117,)}, VolkswagenFlagsSP.CC_ONLY),
+      ("gateway acc on pt only", {**gateway, 0: (0x122,)}, VolkswagenFlagsSP.CC_ONLY_NO_RADAR),
     )
+    for name, messages_by_bus, expected in cases:
+      for alpha_long in (False, True):
+        with self.subTest(name=name, alpha_long=alpha_long):
+          CP, CP_SP = self._get_params(messages_by_bus, alpha_long)
+          assert CP_SP.flags & (VolkswagenFlagsSP.CC_ONLY | VolkswagenFlagsSP.CC_ONLY_NO_RADAR) == expected
+          if expected:
+            assert CP.pcmCruise and not CP.openpilotLongitudinalControl and not CP.alphaLongitudinalAvailable
+            assert not CP.safetyConfigs[-1].safetyParam & VolkswagenSafetyFlags.LONG_CONTROL
 
-    for name, messages_by_bus, expected_flag in cases:
-      with self.subTest(name=name):
-        CP = self._get_params_for_messages(messages_by_bus)
-
-        assert CP.networkLocation == NetworkLocation.fwdCamera
-        assert bool(CP.flags & VolkswagenFlagsSP.SP_CC_ONLY) == (expected_flag == VolkswagenFlagsSP.SP_CC_ONLY)
-        assert bool(CP.flags & VolkswagenFlagsSP.SP_CC_ONLY_NO_RADAR) == (expected_flag == VolkswagenFlagsSP.SP_CC_ONLY_NO_RADAR)
-
-  def test_mqb_gateway_acc_uses_camera_bus_for_cc_only_detection(self):
-    fingerprint = gen_empty_fingerprint()
-    CAN = CanBus(fingerprint=fingerprint)
-
-    CP = self._get_params_for_messages({
-      CAN.alt: (0x40,),  # Airbag_01 on the alternate bus indicates a gateway harness
-      CAN.cam: (0x122,),  # ACC_06 is camera-side when the network location is gateway
-    })
-
-    assert CP.networkLocation == NetworkLocation.gateway
-    assert not (CP.flags & VolkswagenFlagsSP.SP_CC_ONLY)
-    assert not (CP.flags & VolkswagenFlagsSP.SP_CC_ONLY_NO_RADAR)
 
 class TestVolkswagenPlatformConfigs(unittest.TestCase):
   def test_spare_part_fw_pattern(self):

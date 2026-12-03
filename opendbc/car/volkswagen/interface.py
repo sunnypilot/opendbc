@@ -3,7 +3,9 @@ from opendbc.car.interfaces import CarInterfaceBase
 from opendbc.car.volkswagen.carcontroller import CarController
 from opendbc.car.volkswagen.carstate import CarState
 from opendbc.car.volkswagen.radar_interface import RadarInterface
-from opendbc.car.volkswagen.values import CanBus, CAR, DBC, NetworkLocation, TransmissionType, VolkswagenFlags, VolkswagenSafetyFlags, VolkswagenFlagsSP
+from opendbc.car.volkswagen.values import CanBus, CAR, DBC, NetworkLocation, TransmissionType, VolkswagenFlags, VolkswagenSafetyFlags
+
+from opendbc.sunnypilot.car.volkswagen.values import VolkswagenFlagsSP
 
 class CarInterface(CarInterfaceBase):
   CarState = CarState
@@ -17,20 +19,19 @@ class CarInterface(CarInterfaceBase):
   def _get_params(ret: structs.CarParams, candidate: CAR, fingerprint, car_fw, alpha_long, is_release, docs) -> structs.CarParams:
     ret.brand = "volkswagen"
     ret.radarUnavailable = Bus.radar not in DBC[candidate]
-    CAN = CanBus(fingerprint=fingerprint)
 
     if ret.flags & VolkswagenFlags.PQ:
       # Set global PQ35/PQ46/NMS parameters
       safety_configs = [get_safety_config(structs.CarParams.SafetyModel.volkswagenPq)]
-      if 0x3BA in fingerprint[CAN.pt]:  # SWA_1
+      if 0x3BA in fingerprint[0]:  # SWA_1
         ret.flags |= VolkswagenFlags.HAS_BSM.value
 
-      if 0x440 in fingerprint[CAN.pt] or docs:  # Getriebe_1
+      if 0x440 in fingerprint[0] or docs:  # Getriebe_1
         ret.transmissionType = TransmissionType.automatic
       else:
         ret.transmissionType = TransmissionType.manual
 
-      if any(msg in fingerprint[CAN.alt] for msg in (0x1A0, 0xC2)):  # Bremse_1, Lenkwinkel_1
+      if any(msg in fingerprint[1] for msg in (0x1A0, 0xC2)):  # Bremse_1, Lenkwinkel_1
         ret.networkLocation = NetworkLocation.gateway
       else:
         ret.networkLocation = NetworkLocation.fwdCamera
@@ -40,7 +41,7 @@ class CarInterface(CarInterfaceBase):
     elif ret.flags & VolkswagenFlags.MLB:
       # Set global MLB parameters
       safety_configs = [get_safety_config(structs.CarParams.SafetyModel.volkswagenMlb)]
-      if 0x30F in fingerprint[CAN.pt]:  # SWA_01
+      if 0x30F in fingerprint[0]:  # SWA_01
         ret.flags |= VolkswagenFlags.HAS_BSM.value
       ret.networkLocation = NetworkLocation.gateway
       ret.dashcamOnly = is_release  # Release support needs HCA timeout fix, safety validation, revised J533 harness
@@ -82,36 +83,25 @@ class CarInterface(CarInterfaceBase):
     else:
       # Set global MQB parameters
       safety_configs = [get_safety_config(structs.CarParams.SafetyModel.volkswagen)]
-      if 0x30F in fingerprint[CAN.pt]:  # SWA_01
+      if 0x30F in fingerprint[0]:  # SWA_01
         ret.flags |= VolkswagenFlags.HAS_BSM.value
 
-      if 0xAD in fingerprint[CAN.pt] or docs:  # Getriebe_11
+      if 0xAD in fingerprint[0] or docs:  # Getriebe_11
         ret.transmissionType = TransmissionType.automatic
-      elif 0x187 in fingerprint[CAN.pt]:  # Motor_EV_01
+      elif 0x187 in fingerprint[0]:  # Motor_EV_01
         ret.transmissionType = TransmissionType.direct
       else:
         ret.transmissionType = TransmissionType.manual
 
-      if any(msg in fingerprint[CAN.alt] for msg in (0x40, 0x86, 0xB2, 0xFD)):  # Airbag_01, LWI_01, ESP_19, ESP_21
+      if any(msg in fingerprint[1] for msg in (0x40, 0x86, 0xB2, 0xFD)):  # Airbag_01, LWI_01, ESP_19, ESP_21
         ret.networkLocation = NetworkLocation.gateway
       else:
         ret.networkLocation = NetworkLocation.fwdCamera
 
-      if 0x126 in fingerprint[CAN.cam]:  # HCA_01
+      if 0x126 in fingerprint[2]:  # HCA_01
         ret.flags |= VolkswagenFlags.STOCK_HCA_PRESENT.value
-      if 0x6B8 in fingerprint[CAN.pt]:  # Kombi_03
+      if 0x6B8 in fingerprint[0]:  # Kombi_03
         ret.flags |= VolkswagenFlags.KOMBI_PRESENT.value
-
-      # Auto-detect CC only mode by checking for ACC_06/ACC_07 presence
-      # ACC_06 = 0x122, ACC_07 = 0x12E, ACC_10 = 0x117
-      acc_bus = CAN.cam if ret.networkLocation == NetworkLocation.gateway else CAN.pt
-      has_acc = 0x122 in fingerprint[acc_bus] or 0x12E in fingerprint[acc_bus]
-      if not has_acc:
-        has_radar = 0x117 in fingerprint[acc_bus]  # ACC_10 for FCW/AEB
-        if has_radar:
-          ret.flags |= VolkswagenFlagsSP.SP_CC_ONLY.value
-        else:
-          ret.flags |= VolkswagenFlagsSP.SP_CC_ONLY_NO_RADAR.value
 
     # Global lateral tuning defaults, can be overridden per-vehicle
 
@@ -151,6 +141,7 @@ class CarInterface(CarInterfaceBase):
     ret.stopAccel = -0.55
     ret.autoResumeSng = ret.minEnableSpeed == -1
 
+    CAN = CanBus(fingerprint=fingerprint)
     if CAN.pt >= 4:
       safety_configs.insert(0, get_safety_config(structs.CarParams.SafetyModel.noOutput))
     ret.safetyConfigs = safety_configs
@@ -160,6 +151,16 @@ class CarInterface(CarInterfaceBase):
   @staticmethod
   def _get_params_sp(stock_cp: structs.CarParams, ret: structs.CarParamsSP, candidate, fingerprint: dict[int, dict[int, int]],
                      car_fw: list[structs.CarParams.CarFw], alpha_long: bool, is_release_sp: bool, docs: bool) -> structs.CarParamsSP:
+
+    if not stock_cp.flags & (VolkswagenFlags.PQ | VolkswagenFlags.MLB | VolkswagenFlags.MEB):
+      # MQB without ACC_06/ACC_07 (ACC ECU) is conventional cruise only; ACC_10 (radar) still carries FCW/AEB
+      acc_bus = CanBus(stock_cp).ext
+      if not (0x122 in fingerprint[acc_bus] or 0x12E in fingerprint[acc_bus]):
+        ret.flags |= VolkswagenFlagsSP.CC_ONLY if 0x117 in fingerprint[acc_bus] else VolkswagenFlagsSP.CC_ONLY_NO_RADAR
+        stock_cp.alphaLongitudinalAvailable = False
+        stock_cp.openpilotLongitudinalControl = False
+        stock_cp.pcmCruise = True
+        stock_cp.safetyConfigs[-1].safetyParam &= ~VolkswagenSafetyFlags.LONG_CONTROL.value
 
     ret.intelligentCruiseButtonManagementAvailable = not (stock_cp.flags & VolkswagenFlags.MEB)
 
