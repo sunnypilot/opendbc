@@ -58,13 +58,13 @@ class IntelligentCruiseButtonManagementInterface(IntelligentCruiseButtonManageme
     self.counter = 0
     self.frames_left = 0
 
-  def choose_button(self, CS) -> ButtonType:
+  def choose_button(self, CS, v_target: float) -> ButtonType:
     if not self.coarse_step_car:
       return ACCEL_DECEL[self.request]
 
     speed_conv, step = (CV.MS_TO_KPH, COARSE_STEP_METRIC) if CS.is_metric else (CV.MS_TO_MPH, COARSE_STEP_IMPERIAL)
     v_cruise = round(CS.out.cruiseState.speedCluster * speed_conv)
-    if coarse_step_fits(v_cruise, self.ICBM.vTarget, self.request == SendButtonState.increase, step):
+    if coarse_step_fits(v_cruise, v_target, self.request == SendButtonState.increase, step):
       return ACCEL_DECEL[self.request]
     return RESUME_SET[self.request]
 
@@ -81,7 +81,7 @@ class IntelligentCruiseButtonManagementInterface(IntelligentCruiseButtonManageme
     cooldown_done = (self.frame - self.last_button_frame) * DT_CTRL > COOLDOWN_TIME
     if self.frames_left == 0 and gra_send_ready and not stock_button and self.ICBM.sendButton != SendButtonState.none and cooldown_done:
       self.request = self.ICBM.sendButton
-      self.button = self.choose_button(CS)
+      self.button = self.choose_button(CS, self.ICBM.vTarget)
       self.counter = CS.gra_stock_values["COUNTER"]
       self.frames_left = BURST_FRAMES
 
