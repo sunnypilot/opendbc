@@ -328,7 +328,7 @@ routes = [
   CarTestRoute("07667b885add75fd/2021-01-23--19-48-42", VOLKSWAGEN.AUDI_A3_MK3),
   CarTestRoute("6c6b466346192818/2021-06-06--14-17-47", VOLKSWAGEN.AUDI_Q2_MK1),
   CarTestRoute("0cd0b7f7e31a3853/2021-12-03--03-12-05", VOLKSWAGEN.AUDI_Q3_MK2),
-  CarTestRoute("60e2fade9aa0f2f5/00000170--bc24a3afc1", VOLKSWAGEN.AUDI_Q3_MK2, segment=2),  # no ACC, gateway harness: stock cruise engage, set speed from TSK_07
+  CarTestRoute("60e2fade9aa0f2f5/00000170--bc24a3afc1", VOLKSWAGEN.AUDI_Q3_MK2, segment=2),  # no ACC, gateway harness: stock cruise, TSK_07 set speed
   CarTestRoute("5432d2499e17e646/00000001--a99353214f", VOLKSWAGEN.AUDI_Q5_MK1),
   CarTestRoute("8f205bdd11bcbb65/2021-03-26--01-00-17", VOLKSWAGEN.SEAT_ATECA_MK1),
   CarTestRoute("fc6b6c9a3471c846/2021-05-27--13-39-56", VOLKSWAGEN.SEAT_ATECA_MK1),  # Leon
