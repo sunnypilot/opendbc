@@ -30,13 +30,14 @@ RESUME_SET = {
 
 # on these cars accel/decel jump the set speed to the next coarse step; resume/set move it by one unit
 COARSE_STEP_CARS = (CAR.SEAT_ATECA_MK1, CAR.VOLKSWAGEN_GOLF_MK7, CAR.VOLKSWAGEN_ATLAS_MK1)
-COARSE_STEP = 10  # km/h; the imperial step is unproven, so imperial clusters press fine only
+COARSE_STEP_METRIC = 10  # km/h
+COARSE_STEP_IMPERIAL = 5  # mph
 
 
-def coarse_step_fits(v_cruise: int, v_target: float, increase: bool) -> bool:
+def coarse_step_fits(v_cruise: int, v_target: float, increase: bool, step: int) -> bool:
   if increase:
-    return (math.floor(v_cruise / COARSE_STEP) + 1) * COARSE_STEP <= v_target
-  return (math.ceil(v_cruise / COARSE_STEP) - 1) * COARSE_STEP >= v_target
+    return (math.floor(v_cruise / step) + 1) * step <= v_target
+  return (math.ceil(v_cruise / step) - 1) * step >= v_target
 
 
 class IntelligentCruiseButtonManagementInterface(IntelligentCruiseButtonManagementInterfaceBase):
@@ -61,23 +62,24 @@ class IntelligentCruiseButtonManagementInterface(IntelligentCruiseButtonManageme
     if not self.coarse_step_car:
       return ACCEL_DECEL[self.request]
 
-    if CS.is_metric:
-      v_cruise = round(CS.out.cruiseState.speedCluster * CV.MS_TO_KPH)
-      if coarse_step_fits(v_cruise, self.ICBM.vTarget, self.request == SendButtonState.increase):
-        return ACCEL_DECEL[self.request]
+    speed_conv, step = (CV.MS_TO_KPH, COARSE_STEP_METRIC) if CS.is_metric else (CV.MS_TO_MPH, COARSE_STEP_IMPERIAL)
+    v_cruise = round(CS.out.cruiseState.speedCluster * speed_conv)
+    if coarse_step_fits(v_cruise, self.ICBM.vTarget, self.request == SendButtonState.increase, step):
+      return ACCEL_DECEL[self.request]
     return RESUME_SET[self.request]
 
-  def update(self, CS, CC_SP, packer, CAN, frame, gra_send_ready) -> list[CanData]:
+  def update_icbm(self, CS, CC, CC_SP, packer, CAN, frame, gra_send_ready) -> list[CanData]:
     can_sends = []
     self.CC_SP = CC_SP
     self.ICBM = CC_SP.intelligentCruiseButtonManagement
     self.frame = frame
 
-    if gra_send_ready or self.ICBM.sendButton != self.request:
+    stock_button = CC.cruiseControl.cancel or CC.cruiseControl.resume
+    if gra_send_ready or stock_button or self.ICBM.sendButton != self.request:
       self.frames_left = 0
 
     cooldown_done = (self.frame - self.last_button_frame) * DT_CTRL > COOLDOWN_TIME
-    if self.frames_left == 0 and gra_send_ready and self.ICBM.sendButton != SendButtonState.none and cooldown_done:
+    if self.frames_left == 0 and gra_send_ready and not stock_button and self.ICBM.sendButton != SendButtonState.none and cooldown_done:
       self.request = self.ICBM.sendButton
       self.button = self.choose_button(CS)
       self.counter = CS.gra_stock_values["COUNTER"]
