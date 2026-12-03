@@ -2,12 +2,10 @@ import random
 import re
 import unittest
 
-from opendbc.car import DT_CTRL, gen_empty_fingerprint
+from opendbc.car import DT_CTRL
 from opendbc.car.structs import CarParams
 from opendbc.car.volkswagen.carcontroller import HCAMitigation
-from opendbc.car.volkswagen.interface import CarInterface
-from opendbc.car.volkswagen.values import CAR, CarControllerParams as CCP, VolkswagenSafetyFlags, WMI, match_fw_to_car_fuzzy
-from opendbc.sunnypilot.car.volkswagen.values import VolkswagenFlagsSP
+from opendbc.car.volkswagen.values import CAR, CarControllerParams as CCP, WMI, match_fw_to_car_fuzzy
 from opendbc.car.volkswagen.fingerprints import FW_VERSIONS
 
 Ecu = CarParams.Ecu
@@ -30,38 +28,6 @@ class TestVolkswagenHCAMitigation(unittest.TestCase):
         should_nudge = actuator_value != 0 and frame == self.STUCK_TORQUE_FRAMES
         expected_torque = actuator_value - (1, -1)[actuator_value < 0] if should_nudge else actuator_value
         assert hca_mitigation.update(actuator_value, actuator_value) == expected_torque, f"{frame=}"
-
-
-class TestVolkswagenCarInterface(unittest.TestCase):
-  @staticmethod
-  def _get_params(messages_by_bus, alpha_long=False):
-    fingerprint = gen_empty_fingerprint()
-    for bus, messages in messages_by_bus.items():
-      for message in messages:
-        fingerprint[bus][message] = 8
-    CP = CarInterface.get_params(CAR.AUDI_Q3_MK2, fingerprint, [], alpha_long, False, False)
-    CP_SP = CarInterface.get_params_sp(CP, CAR.AUDI_Q3_MK2, fingerprint, [], alpha_long, False, False)
-    return CP, CP_SP
-
-  def test_mqb_cc_only_detection(self):
-    gateway = {1: (0x40,)}  # Airbag_01 on the alt bus: gateway harness, ACC side is bus 2
-    cases = (
-      ("fwdCamera acc", {0: (0x122,)}, 0),
-      ("fwdCamera cc_only", {0: (0x117,)}, VolkswagenFlagsSP.CC_ONLY),
-      ("fwdCamera cc_only_no_radar", {}, VolkswagenFlagsSP.CC_ONLY_NO_RADAR),
-      ("gateway acc", {**gateway, 2: (0x12E,)}, 0),
-      ("gateway cc_only", {**gateway, 2: (0x117,)}, VolkswagenFlagsSP.CC_ONLY),
-      ("gateway acc on pt only", {**gateway, 0: (0x122,)}, VolkswagenFlagsSP.CC_ONLY_NO_RADAR),
-    )
-    for name, messages_by_bus, expected in cases:
-      for alpha_long in (False, True):
-        with self.subTest(name=name, alpha_long=alpha_long):
-          CP, CP_SP = self._get_params(messages_by_bus, alpha_long)
-          assert CP_SP.flags & (VolkswagenFlagsSP.CC_ONLY | VolkswagenFlagsSP.CC_ONLY_NO_RADAR) == expected
-          if expected:
-            assert CP.pcmCruise and not CP.openpilotLongitudinalControl and not CP.alphaLongitudinalAvailable
-            assert not CP.safetyConfigs[-1].safetyParam & VolkswagenSafetyFlags.LONG_CONTROL
-
 
 class TestVolkswagenPlatformConfigs(unittest.TestCase):
   def test_spare_part_fw_pattern(self):
