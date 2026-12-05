@@ -207,7 +207,8 @@ class CarController(CarControllerBase, GasInterceptorCarController):
     if self.CP.openpilotLongitudinalControl:
       if self.frame % 3 == 0:
         # Press distance button until we are at the correct bar length. Only change while enabled to avoid skipping startup popup
-        if self.frame % 6 == 0 and self.CP.openpilotLongitudinalControl:
+        # SecOC Toyotas keep the factory following distance.
+        if self.frame % 6 == 0 and not self.CP.flags & ToyotaFlags.SECOC:
           desired_distance = 4 - hud_control.leadDistanceBars
           if CS.out.cruiseState.enabled and CS.pcm_follow_distance != desired_distance:
             self.distance_button = not self.distance_button
