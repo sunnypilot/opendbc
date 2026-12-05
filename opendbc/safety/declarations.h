@@ -427,7 +427,6 @@ typedef struct {
 
   bool subaru_stop_and_go;
 
-  bool tesla_fsd_14;
   uint8_t tesla_mads_screen_button_fingers;  // touch points for a MADS button press, 0 = disabled
 } SafetySetup;
 
