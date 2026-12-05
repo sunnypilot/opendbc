@@ -5,6 +5,8 @@ from opendbc.car.volkswagen.carstate import CarState
 from opendbc.car.volkswagen.radar_interface import RadarInterface
 from opendbc.car.volkswagen.values import CanBus, CAR, DBC, NetworkLocation, TransmissionType, VolkswagenFlags, VolkswagenSafetyFlags
 
+from opendbc.sunnypilot.car.volkswagen.values import VolkswagenFlagsSP
+
 class CarInterface(CarInterfaceBase):
   CarState = CarState
   CarController = CarController
@@ -149,6 +151,16 @@ class CarInterface(CarInterfaceBase):
   @staticmethod
   def _get_params_sp(stock_cp: structs.CarParams, ret: structs.CarParamsSP, candidate, fingerprint: dict[int, dict[int, int]],
                      car_fw: list[structs.CarParams.CarFw], alpha_long: bool, is_release_sp: bool, docs: bool) -> structs.CarParamsSP:
+
+    if not stock_cp.flags & (VolkswagenFlags.PQ | VolkswagenFlags.MLB | VolkswagenFlags.MEB):
+      # MQB without ACC_06/ACC_07 (ACC ECU) is conventional cruise only; ACC_10 (radar) still carries FCW/AEB
+      acc_bus = CanBus(stock_cp).ext
+      if not (0x122 in fingerprint[acc_bus] or 0x12E in fingerprint[acc_bus]):
+        ret.flags |= VolkswagenFlagsSP.CC_ONLY if 0x117 in fingerprint[acc_bus] else VolkswagenFlagsSP.CC_ONLY_NO_RADAR
+        stock_cp.alphaLongitudinalAvailable = False
+        stock_cp.openpilotLongitudinalControl = False
+        stock_cp.pcmCruise = True
+        stock_cp.safetyConfigs[-1].safetyParam &= ~VolkswagenSafetyFlags.LONG_CONTROL.value
 
     ret.intelligentCruiseButtonManagementAvailable = not (stock_cp.flags & VolkswagenFlags.MEB)
 
