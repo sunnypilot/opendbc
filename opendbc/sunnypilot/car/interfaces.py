@@ -198,11 +198,7 @@ def _initialize_toyota(CP: structs.CarParams, CP_SP: structs.CarParamsSP, params
     if toyota_stop_and_go_hack and CP.openpilotLongitudinalControl:
       CP_SP.flags |= ToyotaFlagsSP.STOP_AND_GO_HACK.value
 
-    # 0x750 is only in the long TX allowlist; TSS2 non-SecOC reaches it directly, TSS-P needs a smartDSU.
-    enhanced_bsm_car = (CP.openpilotLongitudinalControl and not CP.flags & ToyotaFlags.SECOC and
-                        bool(CP.flags & ToyotaFlags.TSS2 or CP_SP.flags & ToyotaFlagsSP.SMART_DSU))
-
-    if toyota_enhanced_bsm and enhanced_bsm_car:
+    if toyota_enhanced_bsm and not CP.flags & ToyotaFlags.SECOC:
       CP_SP.flags |= ToyotaFlagsSP.ENHANCED_BSM.value
       CP_SP.safetyParam |= ToyotaSafetyFlagsSP.ENHANCED_BSM
 

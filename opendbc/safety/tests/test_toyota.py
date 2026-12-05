@@ -115,9 +115,9 @@ class TestToyotaSafetyBase(common.CarSafetyTest, common.LongitudinalAccelSafetyT
       self.assertEqual(should_tx and self.ECU_DISABLED and self.LONGITUDINAL, self._tx(tester_present))
 
   def test_enhanced_bsm(self):
-    # enable/disable/poll blind spot debug, only with the safety param and 0x750 allowed
     addr_allowed = any(addr == 0x750 for addr, _ in self.TX_MSGS)
-    base_param_sp = self.SAFETY_PARAM_SP
+    stock_long_bsm = bool(self.SAFETY_PARAM & ToyotaSafetyFlags.STOCK_LONGITUDINAL) and not self.SAFETY_PARAM & ToyotaSafetyFlags.SECOC
+    base_param_sp = self._safety_param_sp
 
     valid_msgs = [
       b"\x41\x02\x10\x60\x00\x00\x00\x00",  # enable left
@@ -139,12 +139,11 @@ class TestToyotaSafetyBase(common.CarSafetyTest, common.LongitudinalAccelSafetyT
         self.safety.set_safety_hooks(self.SAFETY_MODEL, self.SAFETY_PARAM)
         self.safety.init_tests()
 
-        allowed = addr_allowed and feature_on
+        allowed = feature_on and (addr_allowed or stock_long_bsm)
         for msg in valid_msgs:
           pkt = libsafety_py.make_CANPacket(0x750, 0, msg)
           self.assertEqual(allowed, self._tx(pkt), f"{msg.hex()} feature_on={feature_on}")
 
-        # standard tester present is always allowed, even with enhanced BSM enabled
         tester_present = libsafety_py.make_CANPacket(0x750, 0, b"\x0F\x02\x3E\x00\x00\x00\x00\x00")
         self.assertEqual(addr_allowed, self._tx(tester_present), f"tester present feature_on={feature_on}")
 

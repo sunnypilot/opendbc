@@ -30,7 +30,7 @@ class CarStateExt:
     self.CP = CP
     self.CP_SP = CP_SP
 
-    self.enhanced_bsm = EnhancedBsmCarState(CP_SP)
+    self.enhanced_bsm = EnhancedBsmCarState()
 
     self.acc_type = 1
     self.zss_compute = False
@@ -173,7 +173,7 @@ class CarStateExt:
         else:
           ret.steeringAngleDeg = steering_angle_deg
 
-    if self.enhanced_bsm.enabled:
+    if self.CP_SP.flags & ToyotaFlagsSP.ENHANCED_BSM:
       left_blindspot, right_blindspot = self.enhanced_bsm.update(cp)
       ret.leftBlindspot |= left_blindspot
       ret.rightBlindspot |= right_blindspot

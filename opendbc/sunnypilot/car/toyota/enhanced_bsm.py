@@ -7,16 +7,15 @@ See the LICENSE.md file in the root directory for more details.
 
 from opendbc.car import structs
 from opendbc.car.can_definitions import CanData
-from opendbc.sunnypilot.car.toyota.values import ToyotaFlagsSP
 
-LEFT_BLINDSPOT = b"\x41"
-RIGHT_BLINDSPOT = b"\x42"
-LEFT_SIDE = LEFT_BLINDSPOT[0]
-RIGHT_SIDE = RIGHT_BLINDSPOT[0]
+LEFT_SIDE = 0x41
+RIGHT_SIDE = 0x42
 
 # BLINDSPOTD1/D2 are zone codes: 0 when idle, ~46-53 for a detection; lower values are noise.
 BLINDSPOT_NOISE_FLOOR = 35
 POLL_RESPONSE_SID = 0x61
+# A target at the zone edge alternates detection and clear replies; hold so the output does not flicker.
+BLINDSPOT_HOLD_FRAMES = 100  # CarState frames, 1 s
 
 # Drop the session below 6 m/s (it breaks the eagle-eye camera); re-enable above 7 m/s to avoid toggling.
 MIN_BSM_DEBUG_SPEED = 6  # m/s
@@ -24,63 +23,34 @@ BSM_DEBUG_ENABLE_SPEED = 7  # m/s
 E_BSM_RATE = 20  # frames between polls
 
 
-def create_set_bsm_debug_mode(addr_byte: bytes, enabled: bool) -> CanData:
+def create_set_bsm_debug_mode(side: int, enabled: bool) -> CanData:
   dat = b"\x02\x10\x60\x00\x00\x00\x00" if enabled else b"\x02\x10\x01\x00\x00\x00\x00"
-  return CanData(0x750, addr_byte + dat, 0)
+  return CanData(0x750, bytes([side]) + dat, 0)
 
 
-def create_bsm_polling_status(addr_byte: bytes) -> CanData:
-  return CanData(0x750, addr_byte + b"\x02\x21\x69\x00\x00\x00\x00", 0)
+def create_bsm_polling_status(side: int) -> CanData:
+  return CanData(0x750, bytes([side]) + b"\x02\x21\x69\x00\x00\x00\x00", 0)
 
 
-class EnhancedBsm:
-  def __init__(self, CP_SP: structs.CarParamsSP):
-    self.CP_SP = CP_SP
-
-  @property
-  def enabled(self):
-    return bool(self.CP_SP.flags & ToyotaFlagsSP.ENHANCED_BSM)
-
-
-class _BsmSideState:
+class EnhancedBsmCarState:
   def __init__(self):
-    self.blindspot = False
-    self.counter = 0
-
-  def update(self, distance_1, distance_2):
-    self.blindspot = distance_1 > BLINDSPOT_NOISE_FLOOR or distance_2 > BLINDSPOT_NOISE_FLOOR
-    self.counter = 100
-
-  def decay(self):
-    self.counter = max(0, self.counter - 1)
-    if self.counter == 0:
-      self.blindspot = False
-
-
-class EnhancedBsmCarState(EnhancedBsm):
-  def __init__(self, CP_SP: structs.CarParamsSP):
-    super().__init__(CP_SP)
-
-    self._sides = {LEFT_SIDE: _BsmSideState(), RIGHT_SIDE: _BsmSideState()}
-    self._last_timestamp = 0
+    self._hold = {LEFT_SIDE: 0, RIGHT_SIDE: 0}
 
   def update(self, cp) -> tuple[bool, bool]:
-    timestamp = cp.ts_nanos["DEBUG"]["BLINDSPOTSIDE"]
-    if timestamp != self._last_timestamp:
-      self._last_timestamp = timestamp
-      side = cp.vl["DEBUG"]["BLINDSPOTSIDE"]
-      if side in self._sides and cp.vl["DEBUG"]["SERVICE_ID"] == POLL_RESPONSE_SID:
-        self._sides[side].update(cp.vl["DEBUG"]["BLINDSPOTD1"], cp.vl["DEBUG"]["BLINDSPOTD2"])
+    for side in self._hold:
+      self._hold[side] = max(0, self._hold[side] - 1)
 
-    for side_state in self._sides.values():
-      side_state.decay()
+    debug = cp.vl_all["DEBUG"]
+    for side, sid, d1, d2 in zip(debug["BLINDSPOTSIDE"], debug["SERVICE_ID"], debug["BLINDSPOTD1"], debug["BLINDSPOTD2"], strict=True):
+      if side in self._hold and sid == POLL_RESPONSE_SID and (d1 > BLINDSPOT_NOISE_FLOOR or d2 > BLINDSPOT_NOISE_FLOOR):
+        self._hold[side] = BLINDSPOT_HOLD_FRAMES
 
-    return self._sides[LEFT_SIDE].blindspot, self._sides[RIGHT_SIDE].blindspot
+    return self._hold[LEFT_SIDE] > 0, self._hold[RIGHT_SIDE] > 0
 
 
 class _BsmSideController:
-  def __init__(self, addr_byte: bytes):
-    self.addr_byte = addr_byte
+  def __init__(self, side: int):
+    self.side = side
     self.debug_enabled = False
     self.last_poll_frame = 0
 
@@ -91,27 +61,25 @@ class _BsmSideController:
 
     if vego_ok:
       if not self.debug_enabled:
-        can_sends.append(create_set_bsm_debug_mode(self.addr_byte, True))
+        can_sends.append(create_set_bsm_debug_mode(self.side, True))
         self.debug_enabled = True
         self.last_poll_frame = frame
-      if frame % E_BSM_RATE == poll_phase:
-        can_sends.append(create_bsm_polling_status(self.addr_byte))
+      elif frame % E_BSM_RATE == poll_phase:
+        can_sends.append(create_bsm_polling_status(self.side))
         self.last_poll_frame = frame
       return can_sends
 
     if self.debug_enabled and frame - self.last_poll_frame > 50:
-      can_sends.append(create_set_bsm_debug_mode(self.addr_byte, False))
+      can_sends.append(create_set_bsm_debug_mode(self.side, False))
       self.debug_enabled = False
 
     return can_sends
 
 
-class EnhancedBsmCarController(EnhancedBsm):
-  def __init__(self, CP_SP: structs.CarParamsSP):
-    super().__init__(CP_SP)
-
-    self._left = _BsmSideController(LEFT_BLINDSPOT)
-    self._right = _BsmSideController(RIGHT_BLINDSPOT)
+class EnhancedBsmCarController:
+  def __init__(self):
+    self._left = _BsmSideController(LEFT_SIDE)
+    self._right = _BsmSideController(RIGHT_SIDE)
 
   def update(self, CS: structs.CarState, frame: int) -> list[CanData]:
     if frame <= 200:
