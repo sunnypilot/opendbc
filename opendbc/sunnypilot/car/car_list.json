@@ -2959,6 +2959,26 @@
     ],
     "package": "Co-Pilot360 Plus"
   },
+  "Lincoln Navigator (standard wheelbase) 2022": {
+    "platform": "LINCOLN_NAVIGATOR_MK4_2022",
+    "make": "Lincoln",
+    "brand": "ford",
+    "model": "Navigator (standard wheelbase)",
+    "year": [
+      "2022"
+    ],
+    "package": "Lincoln Co-Pilot360 2.0"
+  },
+  "Lincoln Navigator (standard wheelbase) 2023": {
+    "platform": "LINCOLN_NAVIGATOR_MK4",
+    "make": "Lincoln",
+    "brand": "ford",
+    "model": "Navigator (standard wheelbase)",
+    "year": [
+      "2023"
+    ],
+    "package": "Lincoln Co-Pilot360 2.0"
+  },
   "MAN eTGE 2020-24": {
     "platform": "VOLKSWAGEN_CRAFTER_MK2",
     "make": "MAN",
