@@ -54,6 +54,9 @@ class CarState(CarStateBase, CarStateExt):
     self.lkas_hud = {}
     self.gvc = 0.0
     self.secoc_synchronization = None
+    # PCM readbacks for the longitudinal controller (None where the message layout lacks them, e.g. SecOC)
+    self.pcm_accel_net: float | None = None
+    self.pcm_acc_braking: bool | None = None
 
   def update(self, can_parsers) -> tuple[structs.CarState, structs.CarStateSP]:
     cp = can_parsers[Bus.pt]
@@ -65,6 +68,8 @@ class CarState(CarStateBase, CarStateExt):
 
     if not self.CP.flags & ToyotaFlags.SECOC.value:
       self.gvc = cp.vl["VSC1S07"]["GVC"]
+      self.pcm_accel_net = cp.vl["PCM_CRUISE"]["ACCEL_NET"]
+      self.pcm_acc_braking = bool(cp.vl["PCM_CRUISE"]["ACC_BRAKING"])
 
     ret.doorOpen = any([cp.vl["BODY_CONTROL_STATE"]["DOOR_OPEN_FL"], cp.vl["BODY_CONTROL_STATE"]["DOOR_OPEN_FR"],
                         cp.vl["BODY_CONTROL_STATE"]["DOOR_OPEN_RL"], cp.vl["BODY_CONTROL_STATE"]["DOOR_OPEN_RR"]])
