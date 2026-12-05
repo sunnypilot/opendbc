@@ -382,6 +382,19 @@ static bool toyota_tx_hook(const CANPacket_t *msg) {
   if (msg->addr == 0x750U) {
     // this address is sub-addressed. only allow tester present to radar (0xF)
     bool invalid_uds_msg = GET_BYTES_64_LE(msg, 0, 8) != 0x00000000003E020FULL;
+
+    if (safety_setup.toyota_enhanced_bsm) {
+      const uint64_t uds_msg = GET_BYTES_64_LE(msg, 0, 8);
+      const bool bsm_msg = (uds_msg == 0x0000000001100241ULL) ||  // disable left BSM debug
+                           (uds_msg == 0x0000000060100241ULL) ||  // enable left BSM debug
+                           (uds_msg == 0x0000000069210241ULL) ||  // poll left BSM status
+                           (uds_msg == 0x0000000001100242ULL) ||  // disable right BSM debug
+                           (uds_msg == 0x0000000060100242ULL) ||  // enable right BSM debug
+                           (uds_msg == 0x0000000069210242ULL);    // poll right BSM status
+      // stock longitudinal gets 0x750 only for BSM: nothing sends radar tester present there
+      invalid_uds_msg = safety_setup.toyota_stock_longitudinal ? !bsm_msg : (invalid_uds_msg && !bsm_msg);
+    }
+
     if (invalid_uds_msg) {
       tx = false;
     }
@@ -412,6 +425,11 @@ static safety_config toyota_init(uint16_t param) {
     {0x200, 0, 6, .check_relay = false},  // gas interceptor
   };
 
+  static const CanMsg TOYOTA_STOCK_LONG_ENHANCED_BSM_TX_MSGS[] = {
+    TOYOTA_COMMON_TX_MSGS
+    {0x750, 0, 8, .check_relay = false},  // blind spot monitor diagnostics
+  };
+
   // safety param flags
   // first byte is for EPS factor, second is for flags
   const uint32_t TOYOTA_PARAM_OFFSET = 8U;
@@ -422,6 +440,7 @@ static safety_config toyota_init(uint16_t param) {
 
   const uint16_t TOYOTA_PARAM_SP_UNSUPPORTED_DSU = 1;
   const uint16_t TOYTOA_PARAM_SP_GAS_INTERCEPTOR = 2;
+  const uint16_t TOYOTA_PARAM_SP_ENHANCED_BSM = 4;
 
 #ifdef ALLOW_DEBUG
   const uint32_t TOYOTA_PARAM_SECOC = 8UL << TOYOTA_PARAM_OFFSET;
@@ -436,6 +455,7 @@ static safety_config toyota_init(uint16_t param) {
 
   const bool toyota_unsupported_dsu = GET_FLAG(safety_setup.current_safety_param_sp, TOYOTA_PARAM_SP_UNSUPPORTED_DSU);
   safety_setup.enable_gas_interceptor = GET_FLAG(safety_setup.current_safety_param_sp, TOYTOA_PARAM_SP_GAS_INTERCEPTOR);
+  safety_setup.toyota_enhanced_bsm = GET_FLAG(safety_setup.current_safety_param_sp, TOYOTA_PARAM_SP_ENHANCED_BSM);
 
   // gas interceptor should not be used if openpilot is not controlling longitudinal or is a TSK car
   if (safety_setup.toyota_stock_longitudinal || safety_setup.toyota_secoc) {
@@ -503,6 +523,10 @@ static safety_config toyota_init(uint16_t param) {
         SET_RX_CHECKS(toyota_lka_alt_brake_rx_checks, ret);
       }
     }
+  }
+
+  if (safety_setup.toyota_enhanced_bsm && safety_setup.toyota_stock_longitudinal && !safety_setup.toyota_secoc) {
+    SET_TX_MSGS(TOYOTA_STOCK_LONG_ENHANCED_BSM_TX_MSGS, ret);
   }
 
   if (safety_setup.enable_gas_interceptor) {
