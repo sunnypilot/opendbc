@@ -62,6 +62,16 @@ class CarInterface(CarInterfaceBase):
         # no LKA steering
         if 0x1cf not in fingerprint[CAN.ECAN]:
           ret.flags |= HyundaiFlags.CANFD_ALT_BUTTONS.value
+
+        if candidate == CAR.KIA_CARNIVAL_4TH_GEN and any(
+          fw.ecu == Ecu.fwdCamera and fw.fwVersion == b'\xf1\x00KA4 MFC  AT USA LHD 1.00 1.00 99210-R0700 250324'
+          for fw in car_fw
+        ):
+          # This 2026 US gas camera sends SCC_CONTROL on CAM, unlike older Carnivals.
+          ret.flags &= ~HyundaiFlags.CANFD_RADAR_SCC.value
+          # Only stock longitudinal has been captured for this camera variant.
+          ret.alphaLongitudinalAvailable = False
+
         if not ret.flags & HyundaiFlags.CANFD_RADAR_SCC:
           ret.flags |= HyundaiFlags.CANFD_CAMERA_SCC.value
 
