@@ -848,7 +848,7 @@ class TestHyundaiCanfdLKASteeringInterceptorLongEV(TestHyundaiCanfdLKASteeringLo
   SAFETY_PARAM = HyundaiSafetyFlags.CANFD_LKA_STEER_MSG | HyundaiSafetyFlags.LONG | HyundaiSafetyFlags.EV_GAS
   SAFETY_PARAM_SP = HyundaiSafetyFlagsSP.ADAS_DRV_ECU_INTERCEPTOR
 
-  TX_MSGS = [[0x50, 0], [0x1CF, 1], [0x1256, 0], [0x12A, 1], [0x1E0, 1], [0x1A0, 1]]
+  TX_MSGS = [[0x50, 0], [0x1CF, 1], [0x1256, 0], [0x12A, 1], [0x1E0, 1], [0x1EA, 1], [0x1A0, 1]]
   SCANNED_ADDRS = [*common.SafetyTest.SCANNED_ADDRS, 0x1256]
   RELAY_MALFUNCTION_ADDRS = {0: (0x50,), 1: (0x1A0,)}
   FWD_BLACKLISTED_ADDRS = {2: [0x50]}
@@ -874,7 +874,7 @@ class TestHyundaiCanfdLKASteeringAltInterceptorLongHybrid(HyundaiCanfdLKASteerin
                  HyundaiSafetyFlags.HYBRID_GAS | HyundaiSafetyFlags.CANFD_ALT_BUTTONS
   SAFETY_PARAM_SP = HyundaiSafetyFlagsSP.ADAS_DRV_ECU_INTERCEPTOR | HyundaiSafetyFlagsSP.CCNC
 
-  TX_MSGS = [[0x110, 0], [0x1CF, 1], [0x1256, 0], [0x12A, 1], [0x1E0, 1], [0x1A0, 1], [0x161, 1], [0x162, 1]]
+  TX_MSGS = [[0x110, 0], [0x1CF, 1], [0x1256, 0], [0x12A, 1], [0x1E0, 1], [0x1EA, 1], [0x1A0, 1], [0x161, 1], [0x162, 1]]
   RELAY_MALFUNCTION_ADDRS = {0: (0x110,), 1: (0x1A0,)}
   FWD_BLACKLISTED_ADDRS = {2: [0x110]}
 
@@ -885,7 +885,7 @@ class TestHyundaiCanfdLKASteeringInterceptorEV(TestHyundaiCanfdLKASteeringEV):
 
   SAFETY_PARAM_SP = HyundaiSafetyFlagsSP.ADAS_DRV_ECU_INTERCEPTOR
 
-  TX_MSGS = [[0x50, 0], [0x1CF, 1], [0x1256, 0], [0x12A, 1], [0x1E0, 1]]
+  TX_MSGS = [[0x50, 0], [0x1CF, 1], [0x1256, 0], [0x12A, 1], [0x1E0, 1], [0x1EA, 1]]
   SCANNED_ADDRS = [*common.SafetyTest.SCANNED_ADDRS, 0x1256]
   RELAY_MALFUNCTION_ADDRS = {0: (0x50,)}
   FWD_BLACKLISTED_ADDRS = {2: [0x50]}
@@ -906,17 +906,17 @@ class TestHyundaiCanfdLKASteeringInterceptorEV(TestHyundaiCanfdLKASteeringEV):
     lka = HyundaiSafetyFlags.CANFD_LKA_STEER_MSG | HyundaiSafetyFlags.EV_GAS
     alt, interceptor, ccnc = HyundaiSafetyFlags.CANFD_LKA_STEER_MSG_ALT, HyundaiSafetyFlagsSP.ADAS_DRV_ECU_INTERCEPTOR, HyundaiSafetyFlagsSP.CCNC
     for safety_param, safety_param_sp, allowed in (
-      (lka, interceptor, {0x50, 0x12A, 0x1E0, 0x1256}),
-      (lka | alt, interceptor, {0x110, 0x12A, 0x1E0, 0x1256}),
-      (lka, interceptor | ccnc, {0x50, 0x12A, 0x1E0, 0x1256, 0x161, 0x162}),
-      (lka | alt, interceptor | ccnc, {0x110, 0x12A, 0x1E0, 0x1256, 0x161, 0x162}),
-      (lka | HyundaiSafetyFlags.CANFD_ALT_BUTTONS, interceptor, {0x50, 0x12A, 0x1E0, 0x1256}),
+      (lka, interceptor, {0x50, 0x12A, 0x1E0, 0x1EA, 0x1256}),
+      (lka | alt, interceptor, {0x110, 0x12A, 0x1E0, 0x1EA, 0x1256}),
+      (lka, interceptor | ccnc, {0x50, 0x12A, 0x1E0, 0x1EA, 0x1256, 0x161, 0x162}),
+      (lka | alt, interceptor | ccnc, {0x110, 0x12A, 0x1E0, 0x1EA, 0x1256, 0x161, 0x162}),
+      (lka | HyundaiSafetyFlags.CANFD_ALT_BUTTONS, interceptor, {0x50, 0x12A, 0x1E0, 0x1EA, 0x1256}),
       (lka, 0, {0x50, 0x2A4}),
     ):
       self.safety.set_current_safety_param_sp(safety_param_sp)
       self.safety.set_safety_hooks(CarParams.SafetyModel.hyundaiCanfd, safety_param)
       self.safety.init_tests()
-      for addr, bus, size in ((0x50, 0, 16), (0x110, 0, 32), (0x2A4, 0, 24), (0x362, 0, 32), (0x12A, 1, 16), (0x1E0, 1, 16), (0x1A0, 1, 32),
+      for addr, bus, size in ((0x50, 0, 16), (0x110, 0, 32), (0x2A4, 0, 24), (0x362, 0, 32), (0x12A, 1, 16), (0x1E0, 1, 16), (0x1EA, 1, 32), (0x1A0, 1, 32),
                               (0x161, 1, 32), (0x162, 1, 32), (0x1256, 0, 8)):
         dat = bytearray(size)
         if addr in (0x50, 0x110, 0x12A):

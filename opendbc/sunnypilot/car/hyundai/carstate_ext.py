@@ -16,8 +16,26 @@ from opendbc.sunnypilot.car.hyundai.ccnc import ccnc_hud_enabled
 from opendbc.sunnypilot.car.hyundai.values import HyundaiFlagsSP
 
 ADAS_DRV_STEER_TIMEOUT_FRAMES = 3  # 3 periods of its steering frame
+ADRV_0X1EA = 0x1EA
+LC_FUNC_ERROR = 7  # HDA_LCFuncOptUsmSta, ADRV_0x1ea byte 3 bits 2-4
 
 ADAS_DRV_FCA_WARNINGS = ("FCA_LO_WrnSta", "FCA_LS_WrnSta", "FCA_ESA_WrnSta", "FCA_ESA_CtrlSta", "BCA_Rear_WrnSta")
+
+
+class RawCANParser(CANParser):
+  # the DBC leaves bits of ADRV_0x1ea unnamed, so its frame is kept whole
+  def __init__(self, dbc_name, messages, bus):
+    super().__init__(dbc_name, messages, bus)
+    self.raw = {ADRV_0X1EA: b""}
+
+  def update(self, strings, sendcan: bool = False):
+    updated = super().update(strings, sendcan)
+    if ADRV_0X1EA in updated:
+      for entry in (strings if strings and isinstance(strings[0], list | tuple) else [strings]):
+        for address, dat, src in entry[1]:
+          if address == ADRV_0X1EA and src == self.bus:
+            self.raw[ADRV_0X1EA] = bytes(dat)
+    return updated
 
 
 class CarStateExt:
@@ -36,6 +54,8 @@ class CarStateExt:
     self.lkas = {}
     self.lfa_alt = {}
     self.adas_drv_lfa = {}
+    self.adas_drv_1ea = b""
+    self.adas_drv_lc_usm = 2
     self.adas_drv_intercepted = bool(CP_SP.flags & HyundaiFlagsSP.ADAS_ECU_INTERCEPTOR and CP.flags & HyundaiFlags.CANFD_LKA_STEER_MSG)
     self.adas_drv_angle = bool(CP_SP.flags & HyundaiFlagsSP.CANFD_ANGLE_STEERING)
     self.adas_drv_steer_msg = "LFA_ALT" if self.adas_drv_angle else "LFA"
@@ -124,6 +144,11 @@ class CarStateExt:
       self.msg_162 = copy.copy(cp_hud.vl["CCNC_0x162"])
     elif Bus.adas in can_parsers:
       self.msg_1e0 = copy.copy(can_parsers[Bus.adas].vl["LFAHDA_CLUSTER"])
+      cp_1ea = max(can_parsers[Bus.adas], can_parsers[Bus.alt], key=lambda p: p.ts_nanos["ADRV_0x1ea"]["COUNTER"])
+      self.adas_drv_1ea = cp_1ea.raw[ADRV_0X1EA]
+      lc_usm = (self.adas_drv_1ea[3] >> 2) & 0x7 if self.adas_drv_1ea else LC_FUNC_ERROR
+      if lc_usm != LC_FUNC_ERROR:
+        self.adas_drv_lc_usm = lc_usm
 
     if self.adas_drv_intercepted:
       self.lkas = copy.copy(cp_cam.vl["LKAS_ALT" if self.CP.flags & HyundaiFlags.CANFD_LKA_STEER_MSG_ALT else "LKAS"])
@@ -168,8 +193,9 @@ class CarStateExt:
     if CP.flags & HyundaiFlags.CANFD_LKA_STEER_MSG and ccnc_hud_enabled(CP, CP_SP):
       acan += ["CCNC_0x161", "CCNC_0x162"]
     elif CP.flags & HyundaiFlags.CANFD_LKA_STEER_MSG and CP_SP.flags & HyundaiFlagsSP.ADAS_ECU_INTERCEPTOR:
-      # no ccNC: the ADAS DRV ECU's LFA state is in its 0x1E0
-      acan.append("LFAHDA_CLUSTER")
+      # no ccNC: the ADAS DRV ECU's LFA state is in its 0x1E0, its lane change function in its 0x1EA
+      acan += ["LFAHDA_CLUSTER", "ADRV_0x1ea"]
+      ecan.append("ADRV_0x1ea")
 
     if CP.flags & HyundaiFlags.CANFD_LKA_STEER_MSG and CP_SP.flags & HyundaiFlagsSP.ADAS_ECU_INTERCEPTOR:
       # the ADAS DRV's steering frame, blocked or not. Its LFA is never blocked on angle cars
@@ -179,7 +205,7 @@ class CarStateExt:
 
     messages = {}
     if acan:
-      messages[Bus.adas] = CANParser(DBC[CP.carFingerprint][Bus.pt], [(m, float('nan')) for m in acan], CanBus(CP).ACAN)
+      messages[Bus.adas] = RawCANParser(DBC[CP.carFingerprint][Bus.pt], [(m, float('nan')) for m in acan], CanBus(CP).ACAN)
     if ecan:
-      messages[Bus.alt] = CANParser(DBC[CP.carFingerprint][Bus.pt], [(m, float('nan')) for m in ecan], CanBus(CP).ECAN)
+      messages[Bus.alt] = RawCANParser(DBC[CP.carFingerprint][Bus.pt], [(m, float('nan')) for m in ecan], CanBus(CP).ECAN)
     return messages

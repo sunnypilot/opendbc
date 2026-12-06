@@ -311,6 +311,8 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
     if self.frame % 5 == 0 and (not lka_steering or lka_steering_long or self.interceptor.available) and not self.ccnc_hud:
       if self.adas_drv_intercepted:
         can_sends.append(self.interceptor.create_lfahda_cluster(self.packer, self.CAN, CS.msg_1e0, CC.enabled, self.lfa_icon))
+        if CS.adas_drv_1ea:
+          can_sends.append(self.interceptor.create_adrv_0x1ea(self.CAN, CS.adas_drv_1ea, CS.adas_drv_lc_usm))
       else:
         can_sends.append(hyundaicanfd.create_lfahda_cluster(self.packer, self.CAN, CC.enabled, self.lfa_icon))
 

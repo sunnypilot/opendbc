@@ -45,6 +45,7 @@
   HYUNDAI_CANFD_CRUISE_BUTTON_TX_MSGS(1)                                                 \
   {(lka_addr), 0, (lka_len), .check_relay = true},  /* LKAS, LKAS_ALT */                 \
   HYUNDAI_CANFD_LFA_STEERING_COMMON_TX_MSGS(1)                                           \
+  {0x1EA, 1, 32, .check_relay = false},  /* ADRV_0x1ea */                                \
   HYUNDAI_CANFD_ADAS_INTERCEPTOR_MESSAGES(0)                                             \
 
 // *** Addresses checked in rx hook ***

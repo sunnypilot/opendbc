@@ -1,6 +1,8 @@
 from enum import IntEnum
 
 from opendbc.car import structs
+from opendbc.car.can_definitions import CanData
+from opendbc.car.hyundai.hyundaicanfd import hkg_can_fd_checksum
 from opendbc.car.hyundai.values import HyundaiFlags
 
 from opendbc.sunnypilot.car.hyundai.interceptors.ecu_interceptor import EcuInterceptorBase, \
@@ -29,6 +31,7 @@ class AdasDrvEcuInterceptor(EcuInterceptorBase):
     self.frame = 0
     self.adas_drv_161_counter = None
     self.adas_drv_161_frame = -ADAS_DRV_161_TIMEOUT_FRAMES
+    self.adrv_1ea_counter = 0
 
   @property
   def available(self):
@@ -77,6 +80,18 @@ class AdasDrvEcuInterceptor(EcuInterceptorBase):
     values = {k: v for k, v in msg_1e0.items() if k not in ("CHECKSUM", "COUNTER")}
     values |= {"HDA_ICON": 1 if enabled else 0, "LFA_ICON": lfa_icon}
     return packer.make_can_msg("LFAHDA_CLUSTER", CAN.ECAN, values)
+
+  def create_adrv_0x1ea(self, CAN, adas_drv_1ea, lc_usm):
+    # the ADAS DRV's own frame, its lane change function back from error (HDA_LCFuncOptUsmSta 7, with byte 4 bit 2)
+    # to its last setting: it reads the MDPS as unavailable while we steer
+    dat = bytearray(adas_drv_1ea)
+    dat[2] = self.adrv_1ea_counter
+    dat[3] = (dat[3] & 0xE3) | (lc_usm << 2)
+    dat[4] &= 0xFB
+    crc = hkg_can_fd_checksum(0x1EA, None, dat)
+    dat[0], dat[1] = crc & 0xFF, crc >> 8
+    self.adrv_1ea_counter = (self.adrv_1ea_counter + 1) % 256
+    return CanData(0x1EA, bytes(dat), CAN.ECAN)
 
   def lfa_press(self, msg_161):
     # call once per frame. The ADAS DRV toggles LFA on LFA_BUTTON in 0x50/0x110, not on CRUISE_BUTTONS: we press it until
