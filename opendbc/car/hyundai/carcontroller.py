@@ -309,7 +309,10 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
 
     # LFA and HDA icons
     if self.frame % 5 == 0 and (not lka_steering or lka_steering_long or self.interceptor.available) and not self.ccnc_hud:
-      can_sends.append(hyundaicanfd.create_lfahda_cluster(self.packer, self.CAN, CC.enabled, self.lfa_icon))
+      if self.adas_drv_intercepted:
+        can_sends.append(self.interceptor.create_lfahda_cluster(self.packer, self.CAN, CS.msg_1e0, CC.enabled, self.lfa_icon))
+      else:
+        can_sends.append(hyundaicanfd.create_lfahda_cluster(self.packer, self.CAN, CC.enabled, self.lfa_icon))
 
     # blinkers
     if lka_steering and self.CP.flags & HyundaiFlags.CANFD_ENABLE_BLINKERS:

@@ -35,6 +35,7 @@ class CarStateExt:
     self.cruise_buttons_msg = {}
     self.lkas = {}
     self.lfa_alt = {}
+    self.adas_drv_lfa = {}
     self.adas_drv_intercepted = bool(CP_SP.flags & HyundaiFlagsSP.ADAS_ECU_INTERCEPTOR and CP.flags & HyundaiFlags.CANFD_LKA_STEER_MSG)
     self.adas_drv_angle = bool(CP_SP.flags & HyundaiFlagsSP.CANFD_ANGLE_STEERING)
     self.adas_drv_steer_msg = "LFA_ALT" if self.adas_drv_angle else "LFA"
@@ -142,6 +143,7 @@ class CarStateExt:
   def update_adas_drv_emergency(self, ret: structs.CarState, ret_sp: structs.CarStateSP, can_parsers: dict[StrEnum, CANParser]) -> None:
     steer, fresh = self.adas_drv_steer_frame(can_parsers)
     lfa = can_parsers[Bus.alt].vl["LFA"] if self.adas_drv_angle else steer
+    self.adas_drv_lfa = copy.copy(lfa)
 
     warning = any(lfa[s] != 0 for s in ADAS_DRV_FCA_WARNINGS) or lfa["ELK_SymbDisp"] == 3
     if self.adas_drv_angle:

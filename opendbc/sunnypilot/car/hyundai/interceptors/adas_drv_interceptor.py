@@ -55,19 +55,28 @@ class AdasDrvEcuInterceptor(EcuInterceptorBase):
     return packer.make_can_msg("LFA_ALT", CAN.ECAN, values)
 
   @staticmethod
-  def create_lfa(packer, CAN, enabled, lat_active, apply_torque, lfa_button):
-    values = {
-      "LKA_OptUsmSta": 2,
+  def create_lfa(packer, CAN, adas_drv_lfa, enabled, lat_active, apply_torque, lfa_button):
+    # the ADAS DRV's own frame, as with its 0x161: its settings and warnings pass, steering, control and sounds are ours
+    values = {k: v for k, v in adas_drv_lfa.items() if k not in ("CHECKSUM", "COUNTER")}
+    values |= {
       "LKA_SysIndReq": 2 if enabled else 1,
       "StrTqReqVal": apply_torque,
-      "LKA_SysWrn": 0,
       "ActToiSta": 1 if lat_active else 0,
-      "LKA_UsmMod": 0,
-      "LKA_RcgSta": 0,
+      "ToiFltSta": 0,
+      "LKA_SysWrn": 0,
+      "LKA_HndsoffSnd": 0,
+      "LKA_StrSnd": 0,
+      "FCA_ESA_CtrlSta": 0,
       "Damping_Gain": 100,
       "LFA_BUTTON": 1 if lfa_button else 0,
     }
     return packer.make_can_msg("LFA", CAN.ECAN, values)
+
+  @staticmethod
+  def create_lfahda_cluster(packer, CAN, msg_1e0, enabled, lfa_icon):
+    values = {k: v for k, v in msg_1e0.items() if k not in ("CHECKSUM", "COUNTER")}
+    values |= {"HDA_ICON": 1 if enabled else 0, "LFA_ICON": lfa_icon}
+    return packer.make_can_msg("LFAHDA_CLUSTER", CAN.ECAN, values)
 
   def lfa_press(self, msg_161):
     # call once per frame. The ADAS DRV toggles LFA on LFA_BUTTON in 0x50/0x110, not on CRUISE_BUTTONS: we press it until
@@ -158,7 +167,8 @@ class AdasDrvEcuInterceptorCarController(EcuInterceptorCarControllerBase):
       steer = [] if CS.adas_drv_passthrough else [self.interceptor.create_lfa_alt(self.packer, self.CAN, apply_steer_req, self.apply_angle_last, apply_torque)]
       return steer + self.interceptor.create_lkas_alt(self.packer, self.CAN, CS.lkas, press, CC.enabled, self.apply_angle_last)
     else:
-      steer = [] if CS.adas_drv_passthrough else [self.interceptor.create_lfa(self.packer, self.CAN, CC.enabled, apply_steer_req, apply_torque, press)]
+      steer = [] if CS.adas_drv_passthrough else [self.interceptor.create_lfa(self.packer, self.CAN, CS.adas_drv_lfa, CC.enabled, apply_steer_req,
+                                                                              apply_torque, press)]
       return steer + [self.interceptor.create_lkas(self.packer, self.CAN, CS.lkas, press, apply_steer_req, apply_torque)]
 
   def initialize(self, CP: structs.CarParams, CP_SP: structs.CarParamsSP) -> AdasDrvEcuInterceptor:
