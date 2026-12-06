@@ -48,6 +48,7 @@ ANGLE_STEERING_MODEL_BY_CAR: dict[str, int] = {
   "KIA_EV6_2025":                       HyundaiAngleSteeringModel.KIA_EV6_2025,
   "KIA_EV9":                            HyundaiAngleSteeringModel.KIA_EV9,
   "GENESIS_GV80_2025":                  HyundaiAngleSteeringModel.GENESIS_GV80_2025,
+  "HYUNDAI_SANTA_FE_5TH_GEN":          HyundaiAngleSteeringModel.HYUNDAI_SANTA_FE_HEV_5TH,
   "HYUNDAI_SANTA_FE_HEV_5TH_GEN":      HyundaiAngleSteeringModel.HYUNDAI_SANTA_FE_HEV_5TH,
   "HYUNDAI_IONIQ_9":                    HyundaiAngleSteeringModel.HYUNDAI_IONIQ_9,
   "KIA_SORENTO_HEV_4TH_GEN_LFA2":      HyundaiAngleSteeringModel.KIA_SORENTO_HEV_4TH_LFA2,
