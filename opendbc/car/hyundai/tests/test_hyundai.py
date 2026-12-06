@@ -91,7 +91,7 @@ class TestCarnivalCameraScc(unittest.TestCase):
         CI = CarInterface(CP, CP_SP)
         CI.update([])
         self.assertNotIn(0x1A0, CI.can_parsers[Bus.pt].addresses)
-        self.assertIn(0x1A0, CI.can_parsers[Bus.cam].addresses)
+        assert 0x1A0 in CI.can_parsers[Bus.cam].addresses
 
   def test_other_firmware_keeps_radar_scc(self):
     cases = {
