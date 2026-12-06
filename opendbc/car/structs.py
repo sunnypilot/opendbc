@@ -165,6 +165,35 @@ class CarControlSP:
 
 
 @auto_dataclass
+class CarStatus:
+  fuelLevelValid: bool = auto_field()
+  fuelLevelPct: float = auto_field()
+  fuelRangeValid: bool = auto_field()
+  fuelRangeKm: float = auto_field()
+  hvSocValid: bool = auto_field()
+  hvSocPct: float = auto_field()
+  chargingValid: bool = auto_field()
+  charging: bool = auto_field()
+  doorsLockedValid: bool = auto_field()
+  doorsLocked: bool = auto_field()
+  doorOpenValid: bool = auto_field()
+  doorOpen: bool = auto_field()
+  trunkOpenValid: bool = auto_field()
+  trunkOpen: bool = auto_field()
+  hoodOpenValid: bool = auto_field()
+  hoodOpen: bool = auto_field()
+  odometerValid: bool = auto_field()
+  odometerKm: float = auto_field()
+  outsideTempValid: bool = auto_field()
+  outsideTempC: float = auto_field()
+  tpmsLowValid: bool = auto_field()
+  tpmsLow: bool = auto_field()
+  battery12vSocValid: bool = auto_field()
+  battery12vSocPct: float = auto_field()
+
+
+@auto_dataclass
 class CarStateSP:
   speedLimit: float = auto_field()
   stockSteerIntervention: bool = auto_field()
+  carStatus: CarStatus = auto_field()

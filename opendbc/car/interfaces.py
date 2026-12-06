@@ -18,6 +18,7 @@ from opendbc.car.values import PLATFORMS
 from opendbc.can import CANParser
 from opendbc.car.carlog import carlog
 
+from opendbc.sunnypilot.car.car_status import create_status_parsers, update_car_status
 from opendbc.sunnypilot.car.interfaces import CarInterfaceBaseSP
 
 GearShifter = structs.CarState.GearShifter
@@ -127,6 +128,7 @@ class CarInterfaceBase(ABC, CarInterfaceBaseSP):
 
     self.CS: CarStateBase = self.CarState(CP, CP_SP)
     self.can_parsers: dict[StrEnum, CANParser] = self.CS.get_can_parsers(CP, CP_SP)
+    self.status_parsers: dict[StrEnum, CANParser] = create_status_parsers(CP, self.can_parsers)
 
     dbc_names = {bus: cp.dbc_name for bus, cp in self.can_parsers.items()}
     self.CC: CarControllerBase = self.CarController(dbc_names, CP, CP_SP)
@@ -278,9 +280,12 @@ class CarInterfaceBase(ABC, CarInterfaceBaseSP):
     for cp in self.can_parsers.values():
       if cp is not None:
         cp.update(can_packets)
+    for cp in self.status_parsers.values():
+      cp.update(can_packets)
 
     # get CarState
     ret, ret_sp = self.CS.update(self.can_parsers)
+    ret_sp.carStatus = update_car_status(self.CP, ret, self.status_parsers)
 
     ret.canValid = all(cp.can_valid for cp in self.can_parsers.values())
     ret.canTimeout = any(cp.bus_timeout for cp in self.can_parsers.values())

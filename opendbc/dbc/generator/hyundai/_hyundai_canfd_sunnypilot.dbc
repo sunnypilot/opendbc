@@ -53,3 +53,25 @@ BO_ 4696 INTERCEPTOR_HEARTBEAT: 64 interceptor
  SG_ NAV_SEGMENT_UPDATE_REWRITES : 496|8@1+ (1,0) [0|255] "" SP
  SG_ NAV_SUMMARY_REWRITES : 504|8@1+ (1,0) [0|255] "" SP
 
+
+BO_ 994 PDC_FD_03_200ms: 16 PDC
+ SG_ Warn_DrvDrSwSta : 64|2@1+ (1,0) [0|3] "" XXX
+ SG_ Warn_AsstDrSwSta : 66|2@1+ (1,0) [0|3] "" XXX
+ SG_ DoorLock_DrvDrUnLkSta : 74|2@1+ (1,0) [0|3] "" XXX
+
+
+BO_ 1040 ICU_10_200ms: 8 ICU
+ SG_ ICU_BS2SoC : 16|8@1+ (1,0) [0|100] "%" XXX
+ SG_ ICU_BS2OpnCirVol : 32|12@1+ (1,0) [0|4095] "" XXX
+ SG_ ICU_BS2SoH : 48|8@1+ (1,0) [0|100] "%" XXX
+
+
+BO_ 1044 ICU_05_200ms: 8 ICU
+ SG_ Trunk_TrnkTlgtSwSta : 20|2@1+ (1,0) [0|3] "" XXX
+ SG_ DoorLock_DrvDrUnLkSta : 37|2@1+ (1,0) [0|3] "" XXX
+
+
+VAL_ 994 Warn_DrvDrSwSta 0 "Close" 1 "Open" 2 "Not Used" 3 "Error Indicator" ;
+VAL_ 994 Warn_AsstDrSwSta 0 "Close" 1 "Open" 2 "Not Used" 3 "Error Indicator" ;
+VAL_ 994 DoorLock_DrvDrUnLkSta 0 "Lock" 1 "Unlock" 2 "Not Used" 3 "Error Indicator" ;
+
