@@ -14,6 +14,7 @@ RADAR_CADENCE_TOLERANCE = 0.25
 RADAR_FRESH_CYCLE_PERIODS = 3
 RADAR_DISCOVERY_INTERVAL = 200
 RADAR_PUBLISH_INTERVAL_NS = 45_000_000  # ~20 Hz to match radard/modelV2
+_STATE_ALT_MAP = {0: 0, 1: 1, 2: 3, 3: 4}
 
 
 # POC for parsing corner radars: https://github.com/commaai/openpilot/pull/24221/
@@ -66,6 +67,35 @@ class HyundaiRadarTrackConfig:
 HyundaiRadarTrackKey = tuple[str, int]
 
 
+def _compile_signal(sig) -> tuple:
+  return (
+    sig._le_single_byte,
+    sig._le_start,
+    sig._le_end,
+    sig._le_shift,
+    sig._le_mask,
+    sig.is_little_endian,
+    sig._sign_bit,
+    sig._sign_sub,
+    sig.factor,
+    sig.offset,
+    sig,
+  )
+
+
+def _decode_sig(s: tuple, dat: bytes) -> float:
+  le_single, start, end, shift, mask, is_le, sign_bit, sign_sub, factor, offset, sig = s
+  if le_single:
+    raw = (dat[start] >> shift) & mask
+  elif is_le and end <= len(dat):
+    raw = (int.from_bytes(dat[start:end], 'little') >> shift) & mask
+  else:
+    raw = sig.get_raw_value(dat)
+  if sign_bit and (raw & sign_bit):
+    raw -= sign_sub
+  return raw * factor + offset
+
+
 @dataclass
 class HyundaiRadarParserConfig:
   spec: HyundaiRadarTrackSpec
@@ -73,25 +103,73 @@ class HyundaiRadarParserConfig:
   end_addr: int
   parser: CANParser
   cycle_timestamps: deque[int] = field(default_factory=lambda: deque(maxlen=100))
-  track_entries: tuple[tuple[int, str, HyundaiRadarTrackKey, str, dict, dict], ...] = field(init=False)
+  latest_dat: list[bytes | None] = field(init=False)
+  latest_ts: list[int] = field(init=False)
+  seen_count: int = field(default=0, init=False)
+  timeout_ns: int = field(init=False)
+  fast_entries: tuple[tuple, ...] = field(init=False)
 
   def __post_init__(self) -> None:
     spec = self.spec
+    count = self.end_addr - spec.start_addr + 1
+    self.latest_dat = [None] * count
+    self.latest_ts = [0] * count
+    self.timeout_ns = int((1_000_000_000 / spec.frequency) * 10)
+
+    dbc_msgs = self.parser.dbc.msgs
     entries = []
-    for addr in range(spec.start_addr, self.end_addr + 1):
-      msg_name = f"RADAR_TRACK_{addr:x}"
-      vl_msg = self.parser.vl[msg_name]
-      ts_msg = self.parser.ts_nanos[msg_name]
+    for slot, addr in enumerate(range(spec.start_addr, self.end_addr + 1)):
+      sigs = dbc_msgs[addr].sigs
       for track_prefix in spec.track_prefixes:
         track_key = get_track_storage_key(spec, addr, track_prefix)
-        if spec.name == "RADAR_602_617":
-          ts_sig = f"{track_prefix}DISTANCE"
-        elif spec.name in ("RADAR_210_21F", "RADAR_235_248"):
-          ts_sig = f"{track_prefix}LONG_DIST"
-        else:
-          ts_sig = "LONG_DIST"
-        entries.append((addr, track_prefix, track_key, ts_sig, vl_msg, ts_msg))
-    self.track_entries = tuple(entries)
+        if spec.name == "RADAR_3A5_3C4":
+          entries.append((
+            slot, addr, track_key,
+            _compile_signal(sigs["STATE"]),
+            _compile_signal(sigs["LONG_DIST"]),
+            _compile_signal(sigs["LAT_DIST"]),
+            _compile_signal(sigs["REL_SPEED"]),
+            _compile_signal(sigs["MOTION_STATE"]),
+            _compile_signal(sigs["AGE"]),
+          ))
+        elif spec.name == "RADAR_235_248":
+          entries.append((
+            slot, addr, track_key,
+            _compile_signal(sigs["OBJECT_ID"]),
+            _compile_signal(sigs["LONG_DIST"]),
+            _compile_signal(sigs["LAT_DIST"]),
+            _compile_signal(sigs["REL_SPEED"]),
+            _compile_signal(sigs["MOTION_STATE"]),
+            _compile_signal(sigs["AGE"]),
+          ))
+        elif spec.name == "RADAR_210_21F":
+          entries.append((
+            slot, addr, track_key,
+            _compile_signal(sigs[f"{track_prefix}STATE"]),
+            _compile_signal(sigs[f"{track_prefix}STATE_ALT"]),
+            _compile_signal(sigs[f"{track_prefix}LONG_DIST"]),
+            _compile_signal(sigs[f"{track_prefix}LAT_DIST"]),
+            _compile_signal(sigs[f"{track_prefix}REL_SPEED"]),
+            _compile_signal(sigs[f"{track_prefix}MOTION_STATE"]),
+            _compile_signal(sigs[f"{track_prefix}AGE"]),
+          ))
+        elif spec.name == "RADAR_500_53F":
+          entries.append((
+            slot, addr, track_key,
+            _compile_signal(sigs["STATE"]),
+            _compile_signal(sigs["LONG_DIST"]),
+            _compile_signal(sigs["AZIMUTH"]),
+            _compile_signal(sigs["REL_SPEED"]),
+            _compile_signal(sigs["ONCOMING_ESR"]),
+          ))
+        elif spec.name == "RADAR_602_617":
+          entries.append((
+            slot, addr, track_key,
+            _compile_signal(sigs[f"{track_prefix}DISTANCE"]),
+            _compile_signal(sigs[f"{track_prefix}LATERAL"]),
+            _compile_signal(sigs[f"{track_prefix}SPEED"]),
+          ))
+    self.fast_entries = tuple(entries)
 
   @property
   def address_range(self) -> range:
@@ -101,27 +179,33 @@ class HyundaiRadarParserConfig:
   def msg_count(self) -> int:
     return self.end_addr - self.spec.start_addr + 1
 
+  def is_can_valid(self, now_ns: int) -> bool:
+    if self.seen_count < self.msg_count:
+      return False
+    cutoff = now_ns - self.timeout_ns
+    return all(ts >= cutoff for ts in self.latest_ts)
+
 
 RADAR_500_53F = HyundaiRadarTrackSpec(
   "RADAR_500_53F", 0x500, 64, ("",),
-  ("STATE", "ONCOMING_ESR", "AZIMUTH", "LONG_DIST", "REL_SPEED", "REL_LAT_SPEED_ESR", "REL_ACCEL", "REL_ACCEL_ESR"),
+  ("STATE", "ONCOMING_ESR", "AZIMUTH", "LONG_DIST", "REL_SPEED"),
   frequency=20, message_size=8, required_msg_count=32,
 )
 # Compatibility alias for code importing the former truncated family name.
 RADAR_500_51F = RADAR_500_53F
 RADAR_210_21F = HyundaiRadarTrackSpec(
   "RADAR_210_21F", 0x210, 16, ("1_", "2_"),
-  ("1_STATE", "1_STATE_ALT", "1_MOTION_STATE", "1_AGE", "1_LONG_DIST", "1_LAT_DIST", "1_REL_SPEED", "1_REL_ACCEL",
-   "2_STATE", "2_STATE_ALT", "2_MOTION_STATE", "2_AGE", "2_LONG_DIST", "2_LAT_DIST", "2_REL_SPEED", "2_REL_ACCEL"),
+  ("1_STATE", "1_STATE_ALT", "1_MOTION_STATE", "1_AGE", "1_LONG_DIST", "1_LAT_DIST", "1_REL_SPEED",
+   "2_STATE", "2_STATE_ALT", "2_MOTION_STATE", "2_AGE", "2_LONG_DIST", "2_LAT_DIST", "2_REL_SPEED"),
   frequency=20, message_size=32,
 )
 RADAR_235_248 = HyundaiRadarTrackSpec(
   "RADAR_235_248", 0x235, 20, ("",),
-  ("QUALITY", "AGE", "MOTION_STATE", "OBJECT_ID", "LONG_DIST", "LAT_DIST", "REL_SPEED", "REL_LAT_SPEED", "REL_ACCEL"),
+  ("AGE", "MOTION_STATE", "OBJECT_ID", "LONG_DIST", "LAT_DIST", "REL_SPEED"),
   frequency=33, message_size=32, source_kind="camera",
 )
 RADAR_3A5_3C4 = HyundaiRadarTrackSpec(
-  "RADAR_3A5_3C4", 0x3A5, 32, ("",), ("STATE", "MOTION_STATE", "AGE", "LONG_DIST", "LAT_DIST", "REL_SPEED", "REL_ACCEL"),
+  "RADAR_3A5_3C4", 0x3A5, 32, ("",), ("STATE", "MOTION_STATE", "AGE", "LONG_DIST", "LAT_DIST", "REL_SPEED"),
   frequency=20, message_size=24,
 )
 RADAR_602_617 = HyundaiRadarTrackSpec(
@@ -266,11 +350,12 @@ class RadarInterface(RadarInterfaceBase, RadarInterfaceExt):
     self.updated_messages: set[tuple[int, int]] = set()
     self.active_radar_buses: dict[str, int] = {}
     self._locked_radar_buses: dict[str, int] = {}
-    self._parser_by_bus_addr: dict[tuple[int, int], tuple[int, HyundaiRadarParserConfig]] = {}
+    self._lookup_by_bus: tuple[dict[int, tuple[HyundaiRadarParserConfig, int, int, bool]], ...] = ({}, {}, {})
     self._parser_track_counts: dict[tuple[str, int], int] = {}
     self._pending_completed_parsers: set[tuple[str, int]] = set()
     self._discovery_counter = 0
     self._last_publish_ns = 0
+    self._latest_mono_time = 0
     self._is_full_radar = False
     self._is_lead_only = False
     self._rebuild_parser_lookup()
@@ -290,23 +375,28 @@ class RadarInterface(RadarInterfaceBase, RadarInterfaceExt):
 
   def _rebuild_parser_lookup(self) -> None:
     locked = self._locked_radar_buses
-    self._parser_by_bus_addr = {
-      (rp.bus, addr): (idx, rp)
-      for idx, rp in enumerate(self.radar_parsers)
-      if locked.get(rp.spec.name, rp.bus) == rp.bus
-      for addr in rp.address_range
-    }
+    by_bus: tuple[dict[int, tuple[HyundaiRadarParserConfig, int, int, bool]], ...] = ({}, {}, {})
+    for rp in self.radar_parsers:
+      if locked.get(rp.spec.name, rp.bus) != rp.bus or rp.bus not in RADAR_TRACK_BUSES:
+        continue
+      bus_map = by_bus[rp.bus]
+      start = rp.spec.start_addr
+      end = rp.end_addr
+      msg_size = rp.spec.message_size
+      for slot, addr in enumerate(range(start, end + 1)):
+        bus_map[addr] = (rp, slot, msg_size, addr == end)
+    self._lookup_by_bus = by_bus
 
   def _discover_radar_parsers(self, can_strings) -> None:
     existing_parsers = {(parser.spec.name, parser.bus): parser for parser in self.radar_parsers}
     updated_candidates: dict[tuple[str, int], HyundaiRadarTrackSpec] = {}
-    lookup = self._parser_by_bus_addr
+    lookup_by_bus = self._lookup_by_bus
     for _, can_messages in can_strings:
       for addr, dat, bus in can_messages:
-        if (bus, addr) in lookup:
+        if bus >= 3 or addr in lookup_by_bus[bus]:
           continue
         spec = RADAR_TRACK_SPEC_BY_ADDR.get(addr)
-        if spec is None or bus not in RADAR_TRACK_BUSES or len(dat) != spec.message_size:
+        if spec is None or len(dat) != spec.message_size:
           continue
 
         parser_key = (spec.name, bus)
@@ -418,60 +508,35 @@ class RadarInterface(RadarInterfaceBase, RadarInterfaceExt):
       self._discover_radar_parsers(can_strings)
     self._discovery_counter += 1
 
-    num_parsers = len(self.radar_parsers)
-    filtered_by_parser: list[list[tuple[int, list]]] = [[] for _ in range(num_parsers)]
-    completed_by_parser = [False] * num_parsers
-    cycle_ts_by_parser: list[list[int]] = [[] for _ in range(num_parsers)]
-    lookup = self._parser_by_bus_addr
-    latest_mono_time = 0
+    lookup_by_bus = self._lookup_by_bus
+    pending = self._pending_completed_parsers
+    latest_mono_time = self._latest_mono_time
 
     for mono_time, can_messages in can_strings:
       if mono_time > latest_mono_time:
         latest_mono_time = mono_time
-      batch_by_parser: dict[int, list] = {}
-      for msg in can_messages:
-        hit = lookup.get((msg[2], msg[0]))
+      for addr, dat, bus in can_messages:
+        if bus >= 3:
+          continue
+        hit = lookup_by_bus[bus].get(addr)
         if hit is None:
           continue
-        idx, rp = hit
-        if len(msg[1]) != rp.spec.message_size:
+        rp, slot, expected_size, is_end = hit
+        if len(dat) != expected_size:
           continue
-        batch = batch_by_parser.get(idx)
-        if batch is None:
-          batch = []
-          batch_by_parser[idx] = batch
-        batch.append(msg)
-        if msg[0] == rp.end_addr:
-          completed_by_parser[idx] = True
-          cycle_ts_by_parser[idx].append(mono_time)
-      for idx, batch in batch_by_parser.items():
-        filtered_by_parser[idx].append((mono_time, batch))
+        if rp.latest_ts[slot] == 0:
+          rp.seen_count += 1
+        rp.latest_dat[slot] = dat
+        rp.latest_ts[slot] = mono_time
+        if is_end:
+          ts_dq = rp.cycle_timestamps
+          if not ts_dq or mono_time != ts_dq[-1]:
+            ts_dq.append(mono_time)
+          pending.add((rp.spec.name, bus))
 
-    for idx, radar_parser in enumerate(self.radar_parsers):
-      filtered_can = filtered_by_parser[idx]
-      if not filtered_can:
-        continue
+    self._latest_mono_time = latest_mono_time
 
-      # Feed every batch straight to the parser so track timestamps stay fresh and can_valid stays true.
-      vls = radar_parser.parser.update(filtered_can)
-      parser_key = (radar_parser.spec.name, radar_parser.bus)
-      relevant_addrs = {
-        addr for addr in vls
-        if radar_parser.spec.start_addr <= addr <= radar_parser.end_addr
-      }
-      if relevant_addrs:
-        self.seen_radar_addrs.setdefault(parser_key, set()).update(relevant_addrs)
-        self.updated_messages.update((radar_parser.bus, addr) for addr in relevant_addrs)
-
-      if not completed_by_parser[idx]:
-        continue
-
-      for timestamp in cycle_ts_by_parser[idx]:
-        if not radar_parser.cycle_timestamps or timestamp != radar_parser.cycle_timestamps[-1]:
-          radar_parser.cycle_timestamps.append(timestamp)
-      self._pending_completed_parsers.add(parser_key)
-
-    if not self._pending_completed_parsers:
+    if not pending:
       return None
 
     if self._last_publish_ns != 0 and latest_mono_time > self._last_publish_ns and \
@@ -479,27 +544,48 @@ class RadarInterface(RadarInterfaceBase, RadarInterfaceExt):
       return None
 
     self._last_publish_ns = latest_mono_time
-    rr = self._update(self.updated_messages, self._pending_completed_parsers)
-    self.updated_messages.clear()
-    self._pending_completed_parsers.clear()
+    rr = self._update(self.updated_messages, pending)
+    pending.clear()
     return rr
 
   def _radar_range_complete(self, radar_parser: HyundaiRadarParserConfig) -> bool:
-    seen_addrs = self.seen_radar_addrs.get((radar_parser.spec.name, radar_parser.bus), set())
-    return all(addr in seen_addrs for addr in radar_parser.address_range)
+    return radar_parser.seen_count >= radar_parser.msg_count
 
   @staticmethod
-  def _radar_parser_valid_count(radar_parser: HyundaiRadarParserConfig, updated_messages: set[tuple[int, int]]) -> int:
+  def _radar_parser_valid_count(radar_parser: HyundaiRadarParserConfig) -> int:
     valid_count = 0
-    spec = radar_parser.spec
-    bus = radar_parser.bus
-    for addr, track_prefix, _, ts_sig, msg, ts_msg in radar_parser.track_entries:
-      if updated_messages and (bus, addr) not in updated_messages:
-        continue
-      if ts_msg[ts_sig] == 0:
-        continue
-      if is_radar_track_valid(spec, msg, track_prefix):
-        valid_count += 1
+    spec_name = radar_parser.spec.name
+    latest_dat = radar_parser.latest_dat
+    if spec_name == "RADAR_3A5_3C4":
+      for slot, _, _, s_state, _, _, _, _, _ in radar_parser.fast_entries:
+        dat = latest_dat[slot]
+        if dat is not None and int(_decode_sig(s_state, dat)) in (3, 4):
+          valid_count += 1
+    elif spec_name == "RADAR_235_248":
+      for slot, _, _, s_obj_id, _, _, _, _, _ in radar_parser.fast_entries:
+        dat = latest_dat[slot]
+        if dat is not None and int(_decode_sig(s_obj_id, dat)) != 0:
+          valid_count += 1
+    elif spec_name == "RADAR_210_21F":
+      for slot, _, _, s_state, s_state_alt, _, _, _, _, _ in radar_parser.fast_entries:
+        dat = latest_dat[slot]
+        if dat is None:
+          continue
+        st = int(_decode_sig(s_state, dat))
+        if st == 0:
+          st = _STATE_ALT_MAP.get(int(_decode_sig(s_state_alt, dat)), 0)
+        if st in (3, 4):
+          valid_count += 1
+    elif spec_name == "RADAR_500_53F":
+      for slot, _, _, s_state, _, _, _, _ in radar_parser.fast_entries:
+        dat = latest_dat[slot]
+        if dat is not None and int(_decode_sig(s_state, dat)) in (3, 4):
+          valid_count += 1
+    elif spec_name == "RADAR_602_617":
+      for slot, _, _, s_dist, _, _ in radar_parser.fast_entries:
+        dat = latest_dat[slot]
+        if dat is not None and 0.0 < _decode_sig(s_dist, dat) < 255.75:
+          valid_count += 1
     return valid_count
 
   @staticmethod
@@ -524,17 +610,18 @@ class RadarInterface(RadarInterfaceBase, RadarInterfaceExt):
       return best_parser
 
     locked_bus = self._locked_radar_buses.get(spec_name)
+    now_ns = self._latest_mono_time
     if locked_bus is not None:
       for rp in radar_parsers:
         if rp.bus == locked_bus:
-          if rp.parser.can_valid:
+          if rp.is_can_valid(now_ns):
             return rp
           # Active bus lost validity; unlock and re-enable standby parsers for failover
           del self._locked_radar_buses[spec_name]
           self._rebuild_parser_lookup()
           break
 
-    valid_counts = {rp.bus: self._radar_parser_valid_count(rp, set()) for rp in radar_parsers}
+    valid_counts = {rp.bus: self._radar_parser_valid_count(rp) for rp in radar_parsers}
     current_bus = self.active_radar_buses.get(spec_name)
     latest_cycle_timestamp = max((rp.cycle_timestamps[-1] for rp in radar_parsers if rp.cycle_timestamps), default=0)
 
@@ -557,43 +644,114 @@ class RadarInterface(RadarInterfaceBase, RadarInterfaceExt):
     best_parser = max(radar_parsers, key=parser_score)
 
     self.active_radar_buses[spec_name] = best_parser.bus
-    if len(best_parser.cycle_timestamps) >= 3 and best_parser.parser.can_valid:
+    if len(best_parser.cycle_timestamps) >= 3 and best_parser.is_can_valid(now_ns):
       self._locked_radar_buses[spec_name] = best_parser.bus
       self._rebuild_parser_lookup()
     return best_parser
 
+  def _get_or_create_pt(self, track_key: HyundaiRadarTrackKey) -> structs.RadarData.RadarPoint:
+    pt = self.pts.get(track_key)
+    if pt is None:
+      pt = structs.RadarData.RadarPoint()
+      pt.trackId = self.track_id
+      self.track_id += 1
+      self.pts[track_key] = pt
+    return pt
+
   def _update_radar_points_from_parser(self, radar_parser: HyundaiRadarParserConfig) -> int:
     track_count = 0
-    spec = radar_parser.spec
-    spec_name = spec.name
+    spec_name = radar_parser.spec.name
     bus = radar_parser.bus
-    full_variant = radar_parser.end_addr == spec.end_addr
-    has_track_metadata = spec_name in ("RADAR_210_21F", "RADAR_235_248", "RADAR_3A5_3C4")
-    is_esr = spec_name == "RADAR_500_53F"
     pts = self.pts
-    for addr, track_prefix, track_key, ts_sig, msg, ts_msg in radar_parser.track_entries:
-      if ts_msg[ts_sig] != 0 and is_radar_track_valid(spec, msg, track_prefix):
-        track_count += 1
-        pt = pts.get(track_key)
-        if pt is None:
-          pt = structs.RadarData.RadarPoint()
-          pt.trackId = self.track_id
-          self.track_id += 1
-          pts[track_key] = pt
+    latest_dat = radar_parser.latest_dat
 
-        d_rel, y_rel, v_rel = decode_radar_track(spec, msg, track_prefix)
-        pt.dRel = d_rel
-        pt.yRel = y_rel
-        pt.vRel = v_rel
-        if is_esr:
-          pt.motionState = 2 if full_variant and int(msg["ONCOMING_ESR"]) else 0
-        else:
-          pt.motionState = get_radar_track_motion_state(spec, msg, track_prefix) if has_track_metadata else 0
-        pt.sourceAddress = addr
-        pt.sourceBus = bus
-        pt.trackAge = int(msg[f"{track_prefix}AGE"]) if has_track_metadata else min(pt.trackAge + 1, 65535)
-      elif track_key in pts:
-        del pts[track_key]
+    if spec_name == "RADAR_3A5_3C4":
+      for slot, addr, track_key, s_state, s_long, s_lat, s_vrel, s_motion, s_age in radar_parser.fast_entries:
+        dat = latest_dat[slot]
+        if dat is not None and int(_decode_sig(s_state, dat)) in (3, 4):
+          track_count += 1
+          pt = self._get_or_create_pt(track_key)
+          pt.dRel = _decode_sig(s_long, dat)
+          pt.yRel = _decode_sig(s_lat, dat)
+          pt.vRel = _decode_sig(s_vrel, dat)
+          pt.motionState = int(_decode_sig(s_motion, dat))
+          pt.sourceAddress = addr
+          pt.sourceBus = bus
+          pt.trackAge = int(_decode_sig(s_age, dat))
+        elif track_key in pts:
+          del pts[track_key]
+    elif spec_name == "RADAR_235_248":
+      for slot, addr, track_key, s_obj_id, s_long, s_lat, s_vrel, s_motion, s_age in radar_parser.fast_entries:
+        dat = latest_dat[slot]
+        if dat is not None and int(_decode_sig(s_obj_id, dat)) != 0:
+          track_count += 1
+          pt = self._get_or_create_pt(track_key)
+          pt.dRel = _decode_sig(s_long, dat)
+          pt.yRel = _decode_sig(s_lat, dat)
+          pt.vRel = _decode_sig(s_vrel, dat)
+          ms = int(_decode_sig(s_motion, dat))
+          pt.motionState = 1 if ms in (1, 2, 3, 6) else (2 if ms in (5, 8, 9) else 0)
+          pt.sourceAddress = addr
+          pt.sourceBus = bus
+          pt.trackAge = int(_decode_sig(s_age, dat))
+        elif track_key in pts:
+          del pts[track_key]
+    elif spec_name == "RADAR_210_21F":
+      for slot, addr, track_key, s_state, s_state_alt, s_long, s_lat, s_vrel, s_motion, s_age in radar_parser.fast_entries:
+        dat = latest_dat[slot]
+        if dat is not None:
+          st = int(_decode_sig(s_state, dat))
+          if st == 0:
+            st = _STATE_ALT_MAP.get(int(_decode_sig(s_state_alt, dat)), 0)
+          if st in (3, 4):
+            track_count += 1
+            pt = self._get_or_create_pt(track_key)
+            pt.dRel = _decode_sig(s_long, dat)
+            pt.yRel = _decode_sig(s_lat, dat)
+            pt.vRel = _decode_sig(s_vrel, dat)
+            pt.motionState = int(_decode_sig(s_motion, dat))
+            pt.sourceAddress = addr
+            pt.sourceBus = bus
+            pt.trackAge = int(_decode_sig(s_age, dat))
+            continue
+        if track_key in pts:
+          del pts[track_key]
+    elif spec_name == "RADAR_500_53F":
+      full_variant = radar_parser.end_addr == radar_parser.spec.end_addr
+      for slot, addr, track_key, s_state, s_long, s_azim, s_vrel, s_oncoming in radar_parser.fast_entries:
+        dat = latest_dat[slot]
+        if dat is not None and int(_decode_sig(s_state, dat)) in (3, 4):
+          track_count += 1
+          pt = self._get_or_create_pt(track_key)
+          azimuth = math.radians(_decode_sig(s_azim, dat))
+          long_dist = _decode_sig(s_long, dat)
+          pt.dRel = math.cos(azimuth) * long_dist
+          pt.yRel = -math.sin(azimuth) * long_dist
+          pt.vRel = _decode_sig(s_vrel, dat)
+          pt.motionState = 2 if full_variant and int(_decode_sig(s_oncoming, dat)) else 0
+          pt.sourceAddress = addr
+          pt.sourceBus = bus
+          pt.trackAge = min(pt.trackAge + 1, 65535)
+        elif track_key in pts:
+          del pts[track_key]
+    elif spec_name == "RADAR_602_617":
+      for slot, addr, track_key, s_dist, s_lat, s_spd in radar_parser.fast_entries:
+        dat = latest_dat[slot]
+        if dat is not None:
+          dist = _decode_sig(s_dist, dat)
+          if 0.0 < dist < 255.75:
+            track_count += 1
+            pt = self._get_or_create_pt(track_key)
+            pt.dRel = dist
+            pt.yRel = _decode_sig(s_lat, dat)
+            pt.vRel = _decode_sig(s_spd, dat)
+            pt.motionState = 0
+            pt.sourceAddress = addr
+            pt.sourceBus = bus
+            pt.trackAge = min(pt.trackAge + 1, 65535)
+            continue
+        if track_key in pts:
+          del pts[track_key]
     return track_count
 
   def _update(self, updated_messages, completed_parsers: set[tuple[str, int]] | None = None):
@@ -602,7 +760,7 @@ class RadarInterface(RadarInterfaceBase, RadarInterfaceExt):
 
     if self._is_lead_only:
       if self.use_radar_interface_ext and self.rcp is not None:
-        return self.update_ext(ret)
+        return self.update_ext(self.rcp, ret)
       return ret
 
     active_radar_parsers: list[HyundaiRadarParserConfig] = []
@@ -629,7 +787,8 @@ class RadarInterface(RadarInterfaceBase, RadarInterfaceExt):
           track_count = self._parser_track_counts.get(parser_key, 0)
         active_radar_sources.append((active_radar_parser, track_count))
 
-    if any(not radar_parser.parser.can_valid for radar_parser in active_radar_parsers):
+    now_ns = self._latest_mono_time
+    if any(not radar_parser.is_can_valid(now_ns) for radar_parser in active_radar_parsers):
       ret.errors.canError = True
 
     ret.trackSources = [{

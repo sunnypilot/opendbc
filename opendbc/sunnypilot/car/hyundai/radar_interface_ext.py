@@ -61,7 +61,7 @@ class RadarInterfaceExt(EsccRadarInterfaceBase):
   def get_radar_ext_can_parser(self) -> CANParser | None:
     if self.use_radar_tracks:
       messages = [(f"RADAR_TRACK_{addr:x}", 20) for addr in RADAR_TRACKS_ADDRS]
-      cp = CANParser(DBC[self.CP.carFingerprint][Bus.radar], messages, CanBus(self.CP).ACAN)
+      cp = CANParser(DBC[self.CP.carFingerprint][Bus.radar], messages, CanBus(self.CP).ACAN, track_all_vals=False)
       return _decode_only(cp, {m: RADAR_TRACK_SIGNALS for m, _ in messages})
 
     if self.ESCC.enabled:
