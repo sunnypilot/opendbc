@@ -29,20 +29,21 @@
 
 // *** Addresses checked in rx hook ***
 // EV, ICE, HYBRID: ACCELERATOR (0x35), ACCELERATOR_BRAKE_ALT (0x100), ACCELERATOR_ALT (0x105)
-#define HYUNDAI_CANFD_COMMON_RX_CHECKS(pt_bus)                                                                          \
-  {.msg = {{0x35, (pt_bus), 32, 100U, .max_counter = 0xffU, .ignore_quality_flag = true},                  \
-           {0x100, (pt_bus), 32, 100U, .max_counter = 0xffU, .ignore_quality_flag = true},                 \
-           {0x105, (pt_bus), 32, 100U, .max_counter = 0xffU, .ignore_quality_flag = true}}},               \
+#define HYUNDAI_CANFD_GAS_RX_CHECK(addr, pt_bus) \
+  {.msg = {{(addr), (pt_bus), 32, 100U, .max_counter = 0xffU, .ignore_quality_flag = true}, { 0 }, { 0 }}}, \
+
+#define HYUNDAI_CANFD_COMMON_RX_CHECKS(pt_bus, gas_addr) \
+  HYUNDAI_CANFD_GAS_RX_CHECK((gas_addr), (pt_bus)) \
   {.msg = {{0x175, (pt_bus), 24, 50U, .max_counter = 0xffU, .ignore_quality_flag = true}, { 0 }, { 0 }}},  \
   {.msg = {{0xa0, (pt_bus), 24, 100U, .max_counter = 0xffU, .ignore_quality_flag = true}, { 0 }, { 0 }}},  \
   {.msg = {{0xea, (pt_bus), 24, 100U, .max_counter = 0xffU, .ignore_quality_flag = true}, { 0 }, { 0 }}},  \
 
-#define HYUNDAI_CANFD_STD_BUTTONS_RX_CHECKS(pt_bus)                                                                                            \
-  HYUNDAI_CANFD_COMMON_RX_CHECKS(pt_bus)                                                                                                       \
+#define HYUNDAI_CANFD_STD_BUTTONS_RX_CHECKS(pt_bus, gas_addr)                                                                                            \
+  HYUNDAI_CANFD_COMMON_RX_CHECKS((pt_bus), (gas_addr))                                                                                                       \
   {.msg = {{0x1cf, (pt_bus), 8, 50U, .ignore_checksum = true, .max_counter = 0xfU, .ignore_quality_flag = true}, { 0 }, { 0 }}},  \
 
-#define HYUNDAI_CANFD_ALT_BUTTONS_RX_CHECKS(pt_bus)                                                                                              \
-  HYUNDAI_CANFD_COMMON_RX_CHECKS(pt_bus)                                                                                                         \
+#define HYUNDAI_CANFD_ALT_BUTTONS_RX_CHECKS(pt_bus, gas_addr)                                                                                              \
+  HYUNDAI_CANFD_COMMON_RX_CHECKS((pt_bus), (gas_addr))                                                                                                         \
   {.msg = {{0x1aa, (pt_bus), 16, 50U, .ignore_checksum = true, .max_counter = 0xffU, .ignore_quality_flag = true}, { 0 }, { 0 }}},  \
 
 // SCC_CONTROL (from ADAS unit or camera)
@@ -277,25 +278,34 @@ static safety_config hyundai_canfd_init(uint16_t param) {
 
   hyundai_common_init(param);
 
+  // Monitor the same accelerator message as the decoder, regardless of other messages on the bus.
+  const unsigned int gas_msg_index = safety_setup.hyundai_ev_gas_signal ? 0U : (safety_setup.hyundai_hybrid_gas_signal ? 2U : 1U);
+
   safety_setup.hyundai_canfd_alt_buttons = GET_FLAG(param, HYUNDAI_PARAM_CANFD_ALT_BUTTONS);
   safety_setup.hyundai_canfd_lka_steer_msg_alt = GET_FLAG(param, HYUNDAI_PARAM_CANFD_LKA_STEER_MSG_ALT);
 
   safety_config ret;
   if (safety_setup.hyundai_longitudinal) {
     if (safety_setup.hyundai_canfd_lka_steer_msg) {
-      static const RxCheck hyundai_canfd_lka_steer_msg_long_rx_checks[] = {
-        HYUNDAI_CANFD_STD_BUTTONS_RX_CHECKS(1)
+      static const RxCheck hyundai_canfd_lka_steer_msg_long_rx_checks[3][5] = {
+        {HYUNDAI_CANFD_STD_BUTTONS_RX_CHECKS(1, 0x35U)},
+        {HYUNDAI_CANFD_STD_BUTTONS_RX_CHECKS(1, 0x100U)},
+        {HYUNDAI_CANFD_STD_BUTTONS_RX_CHECKS(1, 0x105U)},
       };
 
-      ret = BUILD_SAFETY_CFG(hyundai_canfd_lka_steer_msg_long_rx_checks, HYUNDAI_CANFD_LKA_STEER_MSG_LONG_TX_MSGS);
+      ret = BUILD_SAFETY_CFG(hyundai_canfd_lka_steer_msg_long_rx_checks[gas_msg_index], HYUNDAI_CANFD_LKA_STEER_MSG_LONG_TX_MSGS);
     } else {
       // Longitudinal checks for LFA steering
-      static const RxCheck hyundai_canfd_long_rx_checks[] = {
-        HYUNDAI_CANFD_STD_BUTTONS_RX_CHECKS(0)
+      static const RxCheck hyundai_canfd_long_rx_checks[3][5] = {
+        {HYUNDAI_CANFD_STD_BUTTONS_RX_CHECKS(0, 0x35U)},
+        {HYUNDAI_CANFD_STD_BUTTONS_RX_CHECKS(0, 0x100U)},
+        {HYUNDAI_CANFD_STD_BUTTONS_RX_CHECKS(0, 0x105U)},
       };
 
-      static const RxCheck hyundai_canfd_alt_buttons_long_rx_checks[] = {
-        HYUNDAI_CANFD_ALT_BUTTONS_RX_CHECKS(0)
+      static const RxCheck hyundai_canfd_alt_buttons_long_rx_checks[3][5] = {
+        {HYUNDAI_CANFD_ALT_BUTTONS_RX_CHECKS(0, 0x35U)},
+        {HYUNDAI_CANFD_ALT_BUTTONS_RX_CHECKS(0, 0x100U)},
+        {HYUNDAI_CANFD_ALT_BUTTONS_RX_CHECKS(0, 0x105U)},
       };
 
       static const CanMsg hyundai_canfd_lfa_steering_camera_scc_tx_msgs[] = {
@@ -312,9 +322,9 @@ static safety_config hyundai_canfd_init(uint16_t param) {
       };
 
       if (safety_setup.hyundai_canfd_alt_buttons) {
-        SET_RX_CHECKS(hyundai_canfd_alt_buttons_long_rx_checks, ret);
+        SET_RX_CHECKS(hyundai_canfd_alt_buttons_long_rx_checks[gas_msg_index], ret);
       } else {
-        SET_RX_CHECKS(hyundai_canfd_long_rx_checks, ret);
+        SET_RX_CHECKS(hyundai_canfd_long_rx_checks[gas_msg_index], ret);
       }
 
       if (safety_setup.hyundai_camera_scc) {
@@ -331,25 +341,27 @@ static safety_config hyundai_canfd_init(uint16_t param) {
     if (safety_setup.hyundai_canfd_lka_steer_msg) {
       // *** LKA steering checks ***
       // E-CAN is on bus 1, SCC messages are sent on cars with ADRV ECU.
-      static const RxCheck hyundai_canfd_lka_steer_msg_rx_checks[] = {
-        HYUNDAI_CANFD_STD_BUTTONS_RX_CHECKS(1)
-        HYUNDAI_CANFD_SCC_ADDR_CHECK(1)
+      static const RxCheck hyundai_canfd_lka_steer_msg_rx_checks[3][6] = {
+        {HYUNDAI_CANFD_STD_BUTTONS_RX_CHECKS(1, 0x35U) HYUNDAI_CANFD_SCC_ADDR_CHECK(1)},
+        {HYUNDAI_CANFD_STD_BUTTONS_RX_CHECKS(1, 0x100U) HYUNDAI_CANFD_SCC_ADDR_CHECK(1)},
+        {HYUNDAI_CANFD_STD_BUTTONS_RX_CHECKS(1, 0x105U) HYUNDAI_CANFD_SCC_ADDR_CHECK(1)},
       };
 
-      static const RxCheck hyundai_canfd_lka_steer_msg_alt_buttons_rx_checks[] = {
-        HYUNDAI_CANFD_ALT_BUTTONS_RX_CHECKS(1)
-        HYUNDAI_CANFD_SCC_ADDR_CHECK(1)
+      static const RxCheck hyundai_canfd_lka_steer_msg_alt_buttons_rx_checks[3][6] = {
+        {HYUNDAI_CANFD_ALT_BUTTONS_RX_CHECKS(1, 0x35U) HYUNDAI_CANFD_SCC_ADDR_CHECK(1)},
+        {HYUNDAI_CANFD_ALT_BUTTONS_RX_CHECKS(1, 0x100U) HYUNDAI_CANFD_SCC_ADDR_CHECK(1)},
+        {HYUNDAI_CANFD_ALT_BUTTONS_RX_CHECKS(1, 0x105U) HYUNDAI_CANFD_SCC_ADDR_CHECK(1)},
       };
 
       if (safety_setup.hyundai_canfd_alt_buttons) {
-        SET_RX_CHECKS(hyundai_canfd_lka_steer_msg_alt_buttons_rx_checks, ret);
+        SET_RX_CHECKS(hyundai_canfd_lka_steer_msg_alt_buttons_rx_checks[gas_msg_index], ret);
         if (safety_setup.hyundai_canfd_lka_steer_msg_alt) {
           SET_TX_MSGS(HYUNDAI_CANFD_LKA_STEER_MSG_ALT_ALT_BUTTONS_TX_MSGS, ret);
         } else {
           SET_TX_MSGS(HYUNDAI_CANFD_LKA_STEER_MSG_ALT_BUTTONS_TX_MSGS, ret);
         }
       } else {
-        SET_RX_CHECKS(hyundai_canfd_lka_steer_msg_rx_checks, ret);
+        SET_RX_CHECKS(hyundai_canfd_lka_steer_msg_rx_checks[gas_msg_index], ret);
         if (safety_setup.hyundai_canfd_lka_steer_msg_alt) {
           SET_TX_MSGS(HYUNDAI_CANFD_LKA_STEER_MSG_ALT_TX_MSGS, ret);
         } else {
@@ -358,35 +370,39 @@ static safety_config hyundai_canfd_init(uint16_t param) {
       }
     } else if (!safety_setup.hyundai_camera_scc) {
       // Radar sends SCC messages on these cars instead of camera
-      static const RxCheck hyundai_canfd_radar_scc_rx_checks[] = {
-        HYUNDAI_CANFD_STD_BUTTONS_RX_CHECKS(0)
-        HYUNDAI_CANFD_SCC_ADDR_CHECK(0)
+      static const RxCheck hyundai_canfd_radar_scc_rx_checks[3][6] = {
+        {HYUNDAI_CANFD_STD_BUTTONS_RX_CHECKS(0, 0x35U) HYUNDAI_CANFD_SCC_ADDR_CHECK(0)},
+        {HYUNDAI_CANFD_STD_BUTTONS_RX_CHECKS(0, 0x100U) HYUNDAI_CANFD_SCC_ADDR_CHECK(0)},
+        {HYUNDAI_CANFD_STD_BUTTONS_RX_CHECKS(0, 0x105U) HYUNDAI_CANFD_SCC_ADDR_CHECK(0)},
       };
 
-      static const RxCheck hyundai_canfd_alt_buttons_radar_scc_rx_checks[] = {
-        HYUNDAI_CANFD_ALT_BUTTONS_RX_CHECKS(0)
-        HYUNDAI_CANFD_SCC_ADDR_CHECK(0)
+      static const RxCheck hyundai_canfd_alt_buttons_radar_scc_rx_checks[3][6] = {
+        {HYUNDAI_CANFD_ALT_BUTTONS_RX_CHECKS(0, 0x35U) HYUNDAI_CANFD_SCC_ADDR_CHECK(0)},
+        {HYUNDAI_CANFD_ALT_BUTTONS_RX_CHECKS(0, 0x100U) HYUNDAI_CANFD_SCC_ADDR_CHECK(0)},
+        {HYUNDAI_CANFD_ALT_BUTTONS_RX_CHECKS(0, 0x105U) HYUNDAI_CANFD_SCC_ADDR_CHECK(0)},
       };
 
       SET_TX_MSGS(HYUNDAI_CANFD_LFA_STEERING_TX_MSGS, ret);
 
       if (safety_setup.hyundai_canfd_alt_buttons) {
-        SET_RX_CHECKS(hyundai_canfd_alt_buttons_radar_scc_rx_checks, ret);
+        SET_RX_CHECKS(hyundai_canfd_alt_buttons_radar_scc_rx_checks[gas_msg_index], ret);
       } else {
-        SET_RX_CHECKS(hyundai_canfd_radar_scc_rx_checks, ret);
+        SET_RX_CHECKS(hyundai_canfd_radar_scc_rx_checks[gas_msg_index], ret);
       }
     } else {
       // *** LFA steering checks ***
       // Camera sends SCC messages on LFA steering cars.
       // Both button messages exist on some platforms, so we ensure we track the correct one using flag
-      static const RxCheck hyundai_canfd_rx_checks[] = {
-        HYUNDAI_CANFD_STD_BUTTONS_RX_CHECKS(0)
-        HYUNDAI_CANFD_SCC_ADDR_CHECK(2)
+      static const RxCheck hyundai_canfd_rx_checks[3][6] = {
+        {HYUNDAI_CANFD_STD_BUTTONS_RX_CHECKS(0, 0x35U) HYUNDAI_CANFD_SCC_ADDR_CHECK(2)},
+        {HYUNDAI_CANFD_STD_BUTTONS_RX_CHECKS(0, 0x100U) HYUNDAI_CANFD_SCC_ADDR_CHECK(2)},
+        {HYUNDAI_CANFD_STD_BUTTONS_RX_CHECKS(0, 0x105U) HYUNDAI_CANFD_SCC_ADDR_CHECK(2)},
       };
 
-      static const RxCheck hyundai_canfd_alt_buttons_rx_checks[] = {
-        HYUNDAI_CANFD_ALT_BUTTONS_RX_CHECKS(0)
-        HYUNDAI_CANFD_SCC_ADDR_CHECK(2)
+      static const RxCheck hyundai_canfd_alt_buttons_rx_checks[3][6] = {
+        {HYUNDAI_CANFD_ALT_BUTTONS_RX_CHECKS(0, 0x35U) HYUNDAI_CANFD_SCC_ADDR_CHECK(2)},
+        {HYUNDAI_CANFD_ALT_BUTTONS_RX_CHECKS(0, 0x100U) HYUNDAI_CANFD_SCC_ADDR_CHECK(2)},
+        {HYUNDAI_CANFD_ALT_BUTTONS_RX_CHECKS(0, 0x105U) HYUNDAI_CANFD_SCC_ADDR_CHECK(2)},
       };
 
       static const CanMsg hyundai_canfd_lfa_steering_camera_scc_tx_msgs[] = {
@@ -407,9 +423,9 @@ static safety_config hyundai_canfd_init(uint16_t param) {
       }
 
       if (safety_setup.hyundai_canfd_alt_buttons) {
-        SET_RX_CHECKS(hyundai_canfd_alt_buttons_rx_checks, ret);
+        SET_RX_CHECKS(hyundai_canfd_alt_buttons_rx_checks[gas_msg_index], ret);
       } else {
-        SET_RX_CHECKS(hyundai_canfd_rx_checks, ret);
+        SET_RX_CHECKS(hyundai_canfd_rx_checks[gas_msg_index], ret);
       }
     }
   }
