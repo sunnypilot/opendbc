@@ -47,12 +47,12 @@ def drop_adas_drv_cruise_alerts(values: dict) -> None:
 
 
 def ccnc_hud_enabled(CP: structs.CarParams, CP_SP: structs.CarParamsSP) -> bool:
-  if not CP_SP.flags & HyundaiFlagsSP.CCNC:
+  if not (CP_SP.flags & HyundaiFlagsSP.CCNC.value):
     return False
-  if CP.flags & HyundaiFlags.CANFD_LKA_STEER_MSG:
+  if CP.flags & HyundaiFlags.CANFD_LKA_STEER_MSG.value:
     # HDA2: only through the ADAS DRV interceptor, which blocks the ADAS DRV ECU's own copies. Needed without
     # openpilot long too: we steer the MDPS directly, so the ADAS DRV ECU's LFA icon stays gray
-    return bool(CP_SP.flags & HyundaiFlagsSP.ADAS_ECU_INTERCEPTOR)
+    return bool(CP_SP.flags & HyundaiFlagsSP.ADAS_ECU_INTERCEPTOR.value)
   return True
 
 
