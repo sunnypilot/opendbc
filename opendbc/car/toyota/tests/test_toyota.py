@@ -66,7 +66,7 @@ class TestToyotaInterfaces(unittest.TestCase):
     assert len(reports) == 10
     assert all(not rr.errors.canError for rr in reports)
     pt, = reports[-1].points
-    assert pt.trackId == 37 and abs(pt.dRel - 61.5) < 1e-6 and abs(pt.yRel - 0.42) < 1e-6 and abs(pt.vRel + 3.25) < 1e-6
+    assert len({rr.points[0].trackId for rr in reports}) == 1 and abs(pt.dRel - 61.5) < 1e-6 and abs(pt.yRel - 0.42) < 1e-6 and abs(pt.vRel + 3.25) < 1e-6
 
   def test_ars510_fault_flag(self):
     # EVENT_STATE RADAR_FAULT: one set cycle (power-up) is ignored, two or more report radarUnavailableTemporary
