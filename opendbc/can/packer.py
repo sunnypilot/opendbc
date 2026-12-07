@@ -9,27 +9,46 @@ class CANPacker:
   def __init__(self, dbc_name: str):
     self.dbc = DBC(dbc_name)
     self.counters: dict[int, int] = {}
+    self._msg_cache: dict[int, tuple] = {}
 
-  def pack(self, address: int, values: Mapping[str, float]) -> bytearray:
+  def _get_msg_entry(self, address: int):
+    entry = self._msg_cache.get(address)
+    if entry is not None:
+      return entry
     msg = self.dbc.addr_to_msg.get(address)
     if msg is None:
+      return None
+    counter_sigs = tuple(s for s in msg.sigs.values() if s.type == SignalType.COUNTER or s.name == "COUNTER")
+    counter_names = frozenset(s.name for s in counter_sigs)
+    checksum_sigs = tuple(s for s in msg.sigs.values() if s.calc_checksum is not None)
+    entry = (msg, msg.size, msg.sigs, counter_sigs, counter_names, checksum_sigs)
+    self._msg_cache[address] = entry
+    return entry
+
+  def pack(self, address: int, values: Mapping[str, float]) -> bytearray:
+    entry = self._get_msg_entry(address)
+    if entry is None:
       carlog.error(f"msg not found for {address=}")
       return bytearray()
-    dat = bytearray(msg.size)
+    msg, msg_size, sigs, counter_sigs, counter_names, checksum_sigs = entry
+    dat = bytearray(msg_size)
     counter_set = False
+    floor = math.floor
     for name, value in values.items():
-      sig = msg.sigs.get(name)
+      sig = sigs.get(name)
       if sig is None:
         carlog.error(f"unknown signal {name=} in {msg.name}")
         continue
-      ival = int(math.floor((value - sig.offset) / sig.factor + 0.5))
+      if sig._unit_scale:
+        ival = int(floor(value + 0.5))
+      else:
+        ival = int(floor((value - sig.offset) * sig._inv_factor + 0.5))
       if ival < 0:
         ival = (1 << sig.size) + ival
-      set_value(dat, sig, ival)
-      if sig.type == SignalType.COUNTER or sig.name == "COUNTER":
+      if ival != 0:
+        set_value(dat, sig, ival)
+      if name in counter_names:
         counter_set = True
-    # a counter may be split across signals
-    counter_sigs = [s for s in msg.sigs.values() if s.type == SignalType.COUNTER or s.name == "COUNTER"]
     if counter_set:
       self.counters[address] = sum(s.get_raw_value(dat) << s.counter_shift for s in counter_sigs)
     elif counter_sigs:
@@ -37,10 +56,9 @@ class CANPacker:
       for sig in counter_sigs:
         set_value(dat, sig, counter >> sig.counter_shift)
       self.counters[address] = (counter + 1) % (counter_sigs[0].max_counter + 1)
-    for sig in msg.sigs.values():
-      if sig.calc_checksum:
-        checksum = sig.calc_checksum(address, sig, dat)
-        set_value(dat, sig, checksum)
+    for sig in checksum_sigs:
+      checksum = sig.calc_checksum(address, sig, dat)
+      set_value(dat, sig, checksum)
     return dat
 
   def make_can_msg(self, name_or_addr, bus: int, values: Mapping[str, float]):
@@ -59,16 +77,15 @@ class CANPacker:
 
 
 def set_value(msg: bytearray, sig: Signal, ival: int) -> None:
-  i = sig.lsb // 8
-  bits = sig.size
-  if sig.size < 64:
-    ival &= (1 << sig.size) - 1
-  while 0 <= i < len(msg) and bits > 0:
-    shift = sig.lsb % 8 if (sig.lsb // 8) == i else 0
-    size = min(bits, 8 - shift)
-    mask = ((1 << size) - 1) << shift
-    msg[i] &= ~mask
-    msg[i] |= (ival & ((1 << size) - 1)) << shift
-    bits -= size
-    ival >>= size
-    i = i + 1 if sig.is_little_endian else i - 1
+  n = len(msg)
+  if sig._le_single_byte:
+    idx = sig._le_start
+    if idx < n:
+      msg[idx] = (msg[idx] & sig._pack_inv_mask) | ((ival & sig._le_mask) << sig._le_shift)
+    return
+  if sig._pack_mask >= 0:
+    ival &= sig._pack_mask
+  for idx, shift, val_mask, inv_mask, rshift in sig._pack_steps:
+    if idx >= n:
+      break
+    msg[idx] = (msg[idx] & inv_mask) | (((ival >> rshift) & val_mask) << shift)

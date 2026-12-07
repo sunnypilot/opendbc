@@ -73,6 +73,10 @@ class Signal:
     self._le_shift = self.lsb & 7
     self._le_mask = (1 << self.size) - 1
     self._le_single_byte = self.is_little_endian and (self._le_start == self._le_end - 1)
+    self._pack_mask = (1 << self.size) - 1 if self.size < 64 else -1
+    self._pack_inv_mask = ~(self._le_mask << self._le_shift) & 0xFF if self._le_single_byte else 0
+    self._inv_factor = 1.0 / self.factor if self.factor != 0 else 0.0
+    self._unit_scale = (self.factor == 1.0 and self.offset == 0.0)
     # Precompute byte-by-byte steps for big-endian or truncated-frame fallback
     steps: list[tuple[int, int, int, int]] = []
     i = self.msb // 8
@@ -85,6 +89,20 @@ class Signal:
       bits -= size
       i = i - 1 if self.is_little_endian else i + 1
     self._steps = tuple(steps)
+    pack_steps: list[tuple[int, int, int, int, int]] = []
+    pi = self.lsb // 8
+    pbits = self.size
+    prshift = 0
+    while pi >= 0 and pbits > 0:
+      pshift = (self.lsb & 7) if (self.lsb // 8) == pi else 0
+      psize = min(pbits, 8 - pshift)
+      pval_mask = (1 << psize) - 1
+      pinv_mask = ~(pval_mask << pshift) & 0xFF
+      pack_steps.append((pi, pshift, pval_mask, pinv_mask, prshift))
+      pbits -= psize
+      prshift += psize
+      pi = pi + 1 if self.is_little_endian else pi - 1
+    self._pack_steps = tuple(pack_steps)
 
   def get_raw_value(self, dat: bytes | bytearray) -> int:
     n = len(dat)
