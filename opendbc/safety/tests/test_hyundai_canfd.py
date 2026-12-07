@@ -97,6 +97,46 @@ class TestHyundaiCanfdBase(hyundai_common.HyundaiButtonBase, common.CarSafetyTes
         self.assertTrue(self._rx(self.packer.make_can_msg_safety(msg, self.PT_BUS, {sig: 1})))
         self.assertFalse(self.safety.get_gas_pressed_prev())
 
+  def test_configured_gas_after_other_messages(self):
+    # Other accelerator addresses can coexist, including frames with a different checksum format.
+    for name, signal in (("ACCELERATOR", "ACCELERATOR_PEDAL"), ("ACCELERATOR_ALT", "ACCELERATOR_PEDAL"),
+                         ("ACCELERATOR_BRAKE_ALT", "ACCELERATOR_PEDAL_PRESSED")):
+      if name == self.GAS_MSG[0]:
+        continue
+      for configured_first in (False, True):
+        for corrupt_other in (False, True):
+          with self.subTest(other=name, configured_first=configured_first, corrupt_other=corrupt_other):
+            self._reset_safety_hooks()
+            if configured_first:
+              self.assertTrue(self._rx(self._user_gas_msg(0)))
+            other = self.packer.make_can_msg_safety(name, self.PT_BUS, {signal: 1})
+            if corrupt_other:
+              other[0].data[0] ^= 1
+            self.assertTrue(self._rx(other))
+            self.assertFalse(self.safety.get_gas_pressed_prev())
+            self.assertTrue(self._rx(self._user_gas_msg(1)))
+            self.assertTrue(self.safety.get_gas_pressed_prev())
+            self.assertTrue(self._rx(self._user_gas_msg(0)))
+            self.assertFalse(self.safety.get_gas_pressed_prev())
+
+  def test_other_gas_messages_do_not_replace_missing_configured_gas(self):
+    gas_addresses = {0x35, 0x100, 0x105}
+    for name in ("ACCELERATOR", "ACCELERATOR_ALT", "ACCELERATOR_BRAKE_ALT"):
+      if name == self.GAS_MSG[0]:
+        continue
+      with self.subTest(other=name):
+        self._reset_safety_hooks()
+        builders = [build for _, msg, build in self._rx_check_builders() if msg.addr not in gas_addresses]
+        for timer in range(0, 2_000_001, 10_000):
+          self.safety.set_timer(timer)
+          for build in builders:
+            self.assertTrue(self._rx(build()))
+          self.assertTrue(self._rx(self.packer.make_can_msg_safety(name, self.PT_BUS, {})))
+        self.safety.set_controls_allowed(True)
+        self.safety.safety_tick()
+        self.assertFalse(self.safety.get_controls_allowed())
+        self.assertFalse(self.safety.safety_config_valid())
+
   def test_cruise_engaged_prev(self):
     super().test_cruise_engaged_prev()
     # driver override is engaged
