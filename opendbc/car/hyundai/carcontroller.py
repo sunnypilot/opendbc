@@ -290,7 +290,7 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
     lka_steering = self.CP.flags & HyundaiFlags.CANFD_LKA_STEER_MSG
     lka_steering_long = lka_steering and self.CP.openpilotLongitudinalControl
 
-    if self.interceptor.available:  # ADAS_DRV_INTERCEPT
+    if self.interceptor.available:
       can_sends.extend(self.interceptor.create_adas_drv_intercept_msg(self.packer, self.CAN))
 
     # steering control

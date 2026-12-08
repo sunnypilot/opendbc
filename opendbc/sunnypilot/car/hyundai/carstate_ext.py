@@ -15,15 +15,14 @@ from opendbc.car.hyundai.values import HyundaiFlags, CAR, DBC
 from opendbc.sunnypilot.car.hyundai.ccnc import ccnc_hud_enabled
 from opendbc.sunnypilot.car.hyundai.values import HyundaiFlagsSP
 
-ADAS_DRV_STEER_TIMEOUT_FRAMES = 3  # 3 periods of its steering frame
+ADAS_DRV_STEER_TIMEOUT_FRAMES = 3
 ADRV_0X1EA = 0x1EA
-LC_FUNC_ERROR = 7  # HDA_LCFuncOptUsmSta, ADRV_0x1ea byte 3 bits 2-4
+LC_FUNC_ERROR = 7
 
 ADAS_DRV_FCA_WARNINGS = ("FCA_LO_WrnSta", "FCA_LS_WrnSta", "FCA_ESA_WrnSta", "FCA_ESA_CtrlSta", "BCA_Rear_WrnSta")
 
 
 class RawCANParser(CANParser):
-  # the DBC leaves bits of ADRV_0x1ea unnamed, so its frame is kept whole
   def __init__(self, dbc_name, messages, bus):
     super().__init__(dbc_name, messages, bus)
     self.raw = {ADRV_0X1EA: b""}
@@ -129,7 +128,6 @@ class CarStateExt:
 
     if ccnc_hud_enabled(self.CP, self.CP_SP):
       if self.CP.flags & HyundaiFlags.CANFD_LKA_STEER_MSG:
-        # the interceptor redirects the ADAS DRV ECU's copies to A-CAN once ours are seen on E-CAN
         cp_hud = can_parsers[Bus.adas]
       else:
         cp_hud = cp_cam
@@ -186,19 +184,15 @@ class CarStateExt:
 
   @staticmethod
   def get_parser(CP: structs.CarParams, CP_SP: structs.CarParamsSP) -> dict[StrEnum, CANParser]:
-    # the interceptor redirects the ADAS DRV ECU's copies to A-CAN once ours are seen on E-CAN, and we only send after
-    # canValid initializes selfdrived, so none of them can gate canValid
     acan, ecan = [], []
 
     if CP.flags & HyundaiFlags.CANFD_LKA_STEER_MSG and ccnc_hud_enabled(CP, CP_SP):
       acan += ["CCNC_0x161", "CCNC_0x162"]
     elif CP.flags & HyundaiFlags.CANFD_LKA_STEER_MSG and CP_SP.flags & HyundaiFlagsSP.ADAS_ECU_INTERCEPTOR:
-      # no ccNC: the ADAS DRV ECU's LFA state is in its 0x1E0, its lane change function in its 0x1EA
       acan += ["LFAHDA_CLUSTER", "ADRV_0x1ea"]
       ecan.append("ADRV_0x1ea")
 
     if CP.flags & HyundaiFlags.CANFD_LKA_STEER_MSG and CP_SP.flags & HyundaiFlagsSP.ADAS_ECU_INTERCEPTOR:
-      # the ADAS DRV's steering frame, blocked or not. Its LFA is never blocked on angle cars
       steer_msg = "LFA_ALT" if CP_SP.flags & HyundaiFlagsSP.CANFD_ANGLE_STEERING else "LFA"
       acan.append(steer_msg)
       ecan += list(dict.fromkeys([steer_msg, "LFA", "ADRV_0x160"]))

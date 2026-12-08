@@ -31,16 +31,12 @@
 #define HYUNDAI_CANFD_ADAS_INTERCEPTOR_MESSAGES(a_can) \
   {0x1256, a_can, 8, .check_relay = false}, \
 
-// angle steering with the ADAS DRV intercepted: we steer the MDPS directly on LFA_ALT,
-// the ADAS DRV's own copy is still on E-CAN until the interceptor sees ours
 #define HYUNDAI_CANFD_LKA_STEER_MSG_ANGLE_ADAS_DRV_INTERCEPTOR_COMMON_TX_MSGS \
   HYUNDAI_CANFD_CRUISE_BUTTON_TX_MSGS(1)                                     \
   HYUNDAI_CANFD_ADAS_INTERCEPTOR_MESSAGES(0)                                 \
   {0xCB, 1, 24, .check_relay = false},  /* LFA_ALT */                        \
   {0x110, 0, 32, .check_relay = true},  /* LKAS_ALT */                       \
 
-// torque steering with the ADAS DRV intercepted: our LFA steers the MDPS, the ADAS DRV's own copy is diverted.
-// The camera's lane message is not replaced, so it is forwarded
 #define HYUNDAI_CANFD_LKA_STEER_MSG_ADAS_DRV_INTERCEPTOR_COMMON_TX_MSGS(lka_addr, lka_len) \
   HYUNDAI_CANFD_CRUISE_BUTTON_TX_MSGS(1)                                                 \
   {(lka_addr), 0, (lka_len), .check_relay = true},  /* LKAS, LKAS_ALT */                 \
@@ -252,7 +248,6 @@ static bool hyundai_canfd_tx_hook(const CANPacket_t *msg) {
     }
   }
 
-  // LKAS_ALT replaces the camera's copy to keep the ADAS DRV's own LKA off, never to steer through it
   if (interceptor_lfa_alt_steering && (msg->addr == 0x110U)) {
     const int lkas_angle_active = (msg->data[9] >> 4U) & 0x3U;
     if ((lkas_angle_active != 1) || (msg->data[12] != 0U)) {
@@ -397,7 +392,6 @@ static safety_config hyundai_canfd_init(uint16_t param) {
     {0x162, 1, 32, .check_relay = false},  // CCNC_0x162
   };
 
-  // interceptor blocks the ADAS DRV ECU's own CCNC HUD messages, we send ours on E-CAN
   static const CanMsg HYUNDAI_CANFD_LKA_STEER_MSG_ADAS_DRV_INTERCEPTOR_CCNC_TX_MSGS[] = {
     HYUNDAI_CANFD_LKA_STEER_MSG_ADAS_DRV_INTERCEPTOR_COMMON_TX_MSGS(0x50, 16)
     {0x161, 1, 32, .check_relay = false},  // CCNC_0x161

@@ -77,7 +77,6 @@ class TestHyundaiFingerprint(unittest.TestCase):
       assert CP.radarUnavailable != radar
 
   def test_angle_interceptor_ccnc_safety_bit(self):
-    # CCNC flag must be set before the safety bit is derived from it, or panda refuses our 0x161/0x162
     fingerprint = gen_empty_fingerprint()
     fingerprint[0][ADAS_INTERCEPTOR_HEARTBEAT_MSG] = 8
     cam_can = CanBus(None, fingerprint).CAM
@@ -89,7 +88,6 @@ class TestHyundaiFingerprint(unittest.TestCase):
     assert CP_SP.safetyParam & HyundaiSafetyFlagsSP.CCNC
 
   def test_interceptor_long_ccnc_alt_buttons(self):
-    # torque HDA2 with ccNC and 0x1AA buttons: our 0x161/0x162 replace the ADAS DRV's, no cancel spam on 0x1AA
     fingerprint = gen_empty_fingerprint()
     fingerprint[0][ADAS_INTERCEPTOR_HEARTBEAT_MSG] = 8
     cam_can = CanBus(None, fingerprint).CAM
@@ -114,7 +112,6 @@ class TestHyundaiFingerprint(unittest.TestCase):
     assert 0x1aa not in addrs
 
   def test_interceptor_torque_lfa_press(self):
-    # torque HDA2 presses the ADAS DRV's LFA in 0x50/0x110 like angle cars do, until its LFA icon shows
     for cam_msgs in ({0x50: 16}, {0x50: 16, 0x110: 32}):
       fingerprint = gen_empty_fingerprint()
       fingerprint[0][ADAS_INTERCEPTOR_HEARTBEAT_MSG] = 8
@@ -127,15 +124,13 @@ class TestHyundaiFingerprint(unittest.TestCase):
       presses = []
       for i in range(300):
         CI.update([])
-        CI.CS.msg_1e0 = {"COUNTER": (i // 5) % 256, "LFA_ICON": 1 if i >= 150 else 0}  # no ccNC: its 0x1E0
+        CI.CS.msg_1e0 = {"COUNTER": (i // 5) % 256, "LFA_ICON": 1 if i >= 150 else 0}
         sends = CI.apply(CC, structs.CarControlSP(), int(i * DT_CTRL * 1e9))[1]
         presses += [i for addr, dat, _ in sends if addr == lkas_addr and dat[7] & 1]
       assert presses and max(presses) < 150, (hex(lkas_addr), presses)
       assert all(b - a in (1, 49) for a, b in zip(presses, presses[1:], strict=False)), presses
 
   def test_interceptor_long_without_ccnc(self):
-    # type1 torque HDA2 (Ioniq 5): no 0x161/0x162. Our 0x1A0/0x12A/0x1E0 replace the ADAS DRV's, its 0x1EA and
-    # 0x160 still reach the car, and its LFA state is read from its diverted 0x1E0 on A-CAN
     fingerprint = gen_empty_fingerprint()
     fingerprint[0][ADAS_INTERCEPTOR_HEARTBEAT_MSG] = 8
     fingerprint[CanBus(None, fingerprint).CAM] = {0x50: 16}

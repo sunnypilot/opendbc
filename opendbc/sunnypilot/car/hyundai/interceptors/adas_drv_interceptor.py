@@ -12,10 +12,10 @@ from opendbc.sunnypilot.car.hyundai.values import HyundaiFlagsSP
 SAFETY_MODE_ADAS_SAFETY_HKG_ADAS_DRV_INTERCEPTOR = 5
 ADAS_DRV_INTERCEPTOR_PROTOCOL_VERSION = 1
 ADAS_INTERCEPTOR_HEARTBEAT_MSG = 0x1258
-LFA_PRESS_FRAMES = 2  # 20 ms, as the camera pulses LFA_BUTTON
-LFA_PRESS_PERIOD = 50  # 0.5 s: the ADAS DRV shows its LFA icon 120-140 ms after a pulse, a second one would toggle it off
-ADAS_DRV_161_TIMEOUT_FRAMES = 15  # 3 periods of its 0x161, or of its 0x1E0 without ccNC
-ADAS_DRV_RESUME_FRAMES = 2  # the panda refuses our first steering frame after a gap and restarts its limits, the second passes
+LFA_PRESS_FRAMES = 2  # 20 ms
+LFA_PRESS_PERIOD = 50  # 0.5 s
+ADAS_DRV_161_TIMEOUT_FRAMES = 15  # 150 ms
+ADAS_DRV_RESUME_FRAMES = 2
 
 
 class ActvACISta(IntEnum):
@@ -59,7 +59,6 @@ class AdasDrvEcuInterceptor(EcuInterceptorBase):
 
   @staticmethod
   def create_lfa(packer, CAN, adas_drv_lfa, lka_icon_active, lat_active, apply_torque, lfa_button):
-    # the ADAS DRV's own frame, as with its 0x161: its settings and warnings pass, steering, control and sounds are ours
     values = {k: v for k, v in adas_drv_lfa.items() if k not in ("CHECKSUM", "COUNTER")}
     values |= {
       "LKA_SysIndReq": 2 if lka_icon_active else 1,
@@ -92,9 +91,6 @@ class AdasDrvEcuInterceptor(EcuInterceptorBase):
     return CanData(0x1EA, bytes(dat), CAN.ECAN)
 
   def lfa_press(self, msg_161):
-    # call once per frame. The ADAS DRV toggles LFA on LFA_BUTTON in 0x50/0x110, not on CRUISE_BUTTONS: we press it until
-    # its LFA icon shows, then own the button for the drive so its LFA stays on for HDA and the side cars. Its 0x161
-    # (0x1E0 without ccNC) reaches us only once the interceptor diverts it
     counter = msg_161.get("COUNTER")
     if counter != self.adas_drv_161_counter:
       if None not in (counter, self.adas_drv_161_counter):
@@ -105,7 +101,6 @@ class AdasDrvEcuInterceptor(EcuInterceptorBase):
     return adas_drv_161_fresh and not self.adas_drv_lfa_on and self.frame % LFA_PRESS_PERIOD < LFA_PRESS_FRAMES
 
   def create_lkas_alt(self, packer, CAN, lkas_alt, press, enabled, apply_angle):
-    # the camera's copy, never engaged, so the ADAS DRV is never asked to steer. The rest passes through
     if not self.CP.flags & HyundaiFlags.CANFD_LKA_STEER_MSG_ALT:
       return []
     values = {k: v for k, v in lkas_alt.items() if k not in ("CHECKSUM", "COUNTER")}
@@ -126,7 +121,6 @@ class AdasDrvEcuInterceptor(EcuInterceptorBase):
     return [packer.make_can_msg("LKAS_ALT", CAN.ACAN, values)]
 
   def create_lkas(self, packer, CAN, lkas, lfa_button, lat_active, apply_torque):
-    # torque cars: the camera's own frame with our steering request and button in place of its own
     values = {k: v for k, v in lkas.items() if k not in ("CHECKSUM", "COUNTER")}
     values |= {"StrTqReqVal": apply_torque, "ActToiSta": 1 if lat_active else 0, "LFA_BUTTON": 1 if lfa_button else 0}
     return packer.make_can_msg("LKAS_ALT" if self.CP.flags & HyundaiFlags.CANFD_LKA_STEER_MSG_ALT else "LKAS", CAN.ACAN, values)
@@ -138,19 +132,15 @@ class AdasDrvEcuInterceptor(EcuInterceptorBase):
       "REQUESTED_SAFETY_PARAM": ADAS_DRV_INTERCEPTOR_PROTOCOL_VERSION,
       "FEATURE_1": 1,
       "FEATURE_2": 1,
-      # the ADAS DRV shows HDA and fills the side cars only on a freeway: every road is sent to it as one, with the
-      # road's own speed limit
       "FEATURE_NAV_SEGMENT": nav,
       "FEATURE_NAV_SEGMENT_UPDATE": nav,
       "FEATURE_NAV_SEGMENT_LIMIT": 0,
       "FEATURE_NAV_SUMMARY": 0,
-      # its curve slowdown follows the head unit's predicted path, often a turn not taken off a freeway
       "FEATURE_NAV_PROFILE": nav,
     }
     return [packer.make_can_msg("ADAS_DRV_INTERCEPT_OPT", CAN.ACAN, values)]
 
 
-# VERY LIKELY NOT NEEDED AS WE DON'T KEEP A STATE ABOUT THE INTERCEPTOR, SINCE WE PASS MSGS AS-IS
 class AdasDrvEcuInterceptorCarState(EcuInterceptorCarStateBase):
   pass
 

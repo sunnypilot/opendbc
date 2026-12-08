@@ -197,12 +197,10 @@ class CarInterface(CarInterfaceBase):
     else:
       if ADAS_INTERCEPTOR_HEARTBEAT_MSG in fingerprint[0]:
         ret.flags |= HyundaiFlagsSP.ADAS_ECU_INTERCEPTOR.value
-        # interceptor makes longitudinal available, the alpha long toggle decides
         stock_cp.alphaLongitudinalAvailable = True
         stock_cp.openpilotLongitudinalControl = alpha_long
         stock_cp.pcmCruise = not alpha_long
 
-    # LKA steering angle cars have ccNC, its 0x161/0x162 hidden behind the ADAS DRV we intercept; set before the CCNC safety bit check below
     if ret.flags & HyundaiFlagsSP.CANFD_ANGLE_STEERING and lka_steering and ret.flags & HyundaiFlagsSP.ADAS_ECU_INTERCEPTOR:
       ret.flags |= HyundaiFlagsSP.CCNC.value
 
