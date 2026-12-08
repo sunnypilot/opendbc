@@ -5,8 +5,13 @@ This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
 from abc import ABC, abstractmethod
-from opendbc.car import structs
+from opendbc.car import DT_CTRL, structs
+from opendbc.car.common.filter_simple import FirstOrderFilter
 from opendbc.car.hyundai.values import HyundaiFlags
+from opendbc.sunnypilot.car.hyundai.values import HyundaiFlagsSP
+
+LEAD_DISTANCE_MAX = 204.6  # m
+LEAD_FILTER_RC = 0.5  # s
 
 
 class LeadData(ABC):
@@ -62,8 +67,10 @@ class LeadDataCarController:
   # Hysteresis parameters
   LEAD_HYSTERESIS_FRAMES: int = 50
 
-  def __init__(self, CP: structs.CarParams):
+  def __init__(self, CP: structs.CarParams, CP_SP: structs.CarParamsSP | None = None):
     self.CP = CP
+    self.lead_distance_smooth = bool(CP_SP and CP_SP.flags & HyundaiFlagsSP.ADAS_ECU_INTERCEPTOR)
+    self.lead_distance_filter = FirstOrderFilter(LEAD_DISTANCE_MAX, LEAD_FILTER_RC, DT_CTRL, initialized=False)
 
     self.lead_one = {}
     self.lead_two = {}
@@ -109,9 +116,18 @@ class LeadDataCarController:
     self._update_lead_visible_hysteresis(self.lead_one.status)
     self._update_object_gap(self.lead_distance)
 
+    if not self.lead_visible:
+      self.lead_distance_filter.initialized = False
+    elif self.lead_one.status:
+      self.lead_distance_filter.update(self.lead_distance)
+
   @property
   def lead_data(self) -> LeadData:
     if self.CP.flags & HyundaiFlags.CANFD:
-      return CanFdLeadData(self.object_gap, self.lead_distance, self.lead_rel_speed, self.lead_visible)
+      if self.lead_distance_smooth:
+        lead_distance = round(self.lead_distance_filter.x, 1) if self.lead_visible else LEAD_DISTANCE_MAX
+      else:
+        lead_distance = int(self.lead_distance)
+      return CanFdLeadData(self.object_gap, lead_distance, self.lead_rel_speed, self.lead_visible)
 
     return CanLeadData(self.object_gap, self.lead_distance, self.lead_rel_speed, self.lead_visible)

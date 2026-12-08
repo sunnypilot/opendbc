@@ -161,7 +161,7 @@ def create_acc_control(packer, CAN, enabled, accel_last, accel, stopping, gas_ov
     "ComfortBandUpper": tuning.comfort_band_upper,
     "ComfortBandLower": tuning.comfort_band_lower,
 
-    "ACC_ObjDist": int(lead_data.lead_distance),
+    "ACC_ObjDist": lead_data.lead_distance,
     "ACC_ObjRelSpd": lead_data.lead_rel_speed,
     "ObjValid": int(not lead_data.lead_visible),
     "SCC_ObjSta": 0 if not (enabled and lead_data.lead_visible) else (1 if gas_override else 2),

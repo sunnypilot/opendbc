@@ -9,7 +9,6 @@ import numpy as np
 from opendbc.can import CANPacker
 from opendbc.car import DT_CTRL, structs
 from opendbc.car.common.conversions import Conversions as CV
-from opendbc.car.common.filter_simple import FirstOrderFilter
 from opendbc.car.crc import CRC8J1850, mk_crc8_fun
 from opendbc.car.hyundai.hyundaicanfd import CanBus
 from opendbc.car.hyundai.values import HyundaiFlags, Buttons
@@ -27,7 +26,6 @@ STOP_DISTANCE_BP = [0.0, 5.0]  # m/s
 STOP_DISTANCE_V = [3.5, 6.0]  # m
 T_FOLLOW = {1: 1.25, 2: 1.45, 3: 1.75}  # s
 TARGET_DISTANCE_MAX = 204.6  # m
-LEAD_FILTER_RC = 0.5  # s
 
 
 ADAS_DRV_ALERTS_2_KEEP = (7, 8, 9, 10, 14, 21)
@@ -75,8 +73,8 @@ def create_ccnc_0x161(packer, CAN, frame, msg_161, enabled, lat_active, paused, 
     "LANELINE_LEFT": 6 if lat_active else 0,
     "LANELINE_RIGHT": 6 if lat_active else 0,
     "CENTERLINE": 1 if lat_active else 0,
-    "LCA_LEFT_ICON": 2 if lat_active else 0,
-    "LCA_RIGHT_ICON": 2 if lat_active else 0,
+    "LCA_LEFT_ICON": 2 if lat_active else 1 if main_cruise_enabled else 0,
+    "LCA_RIGHT_ICON": 2 if lat_active else 1 if main_cruise_enabled else 0,
     "DAW_ICON": 0,
   })
 
@@ -177,7 +175,6 @@ class CcncCarController:
     self.lfa_alt_steering = bool(CP_SP.flags & HyundaiFlagsSP.CANFD_LFA_ALT_STEER)
     self.ccnc_lka_alt_buttons = bool(CP_SP.flags & HyundaiFlagsSP.CCNC and CP.flags & HyundaiFlags.CANFD_LKA_STEER_MSG and
                                      CP.flags & HyundaiFlags.CANFD_ALT_BUTTONS)
-    self.lead_distance_filter = FirstOrderFilter(TARGET_DISTANCE_MAX, LEAD_FILTER_RC, 5 * DT_CTRL, initialized=False)
     self.lead_distance_bars_last = None
     self.distance_bar_frame = 0
     self.buttons_counter = 0
@@ -229,12 +226,6 @@ class CcncCarController:
         press_main = CS.cruise_info["MainMode_ACC"] and self.frame % (2 * MAIN_PRESS_FRAMES) < MAIN_PRESS_FRAMES
         can_sends.append(create_ccnc_buttons(self.packer, self.CAN, CS.cruise_buttons_msg, press_main, self.buttons_counter))
         self.buttons_counter = (self.buttons_counter + 1) % 15  # stock counts 0-14
-
-      if self.frame % 5 == 0:
-        if not self.lead_visible:
-          self.lead_distance_filter.initialized = False
-        elif self.lead_one.status:
-          self.lead_distance_filter.update(self.lead_distance)
 
     if self.frame % 5 == 0:
       lat_active = self.mads.lat_active if self.mads.enable_mads else CC.enabled

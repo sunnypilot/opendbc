@@ -58,11 +58,11 @@ class AdasDrvEcuInterceptor(EcuInterceptorBase):
     return packer.make_can_msg("LFA_ALT", CAN.ECAN, values)
 
   @staticmethod
-  def create_lfa(packer, CAN, adas_drv_lfa, enabled, lat_active, apply_torque, lfa_button):
+  def create_lfa(packer, CAN, adas_drv_lfa, lka_icon_active, lat_active, apply_torque, lfa_button):
     # the ADAS DRV's own frame, as with its 0x161: its settings and warnings pass, steering, control and sounds are ours
     values = {k: v for k, v in adas_drv_lfa.items() if k not in ("CHECKSUM", "COUNTER")}
     values |= {
-      "LKA_SysIndReq": 2 if enabled else 1,
+      "LKA_SysIndReq": 2 if lka_icon_active else 1,
       "StrTqReqVal": apply_torque,
       "ActToiSta": 1 if lat_active else 0,
       "ToiFltSta": 0,
@@ -81,13 +81,11 @@ class AdasDrvEcuInterceptor(EcuInterceptorBase):
     values |= {"HDA_ICON": 1 if enabled else 0, "LFA_ICON": lfa_icon}
     return packer.make_can_msg("LFAHDA_CLUSTER", CAN.ECAN, values)
 
-  def create_adrv_0x1ea(self, CAN, adas_drv_1ea, lc_usm):
-    # the ADAS DRV's own frame, its lane change function back from error (HDA_LCFuncOptUsmSta 7, with byte 4 bit 2)
-    # to its last setting: it reads the MDPS as unavailable while we steer
+  def create_adrv_0x1ea(self, CAN, adas_drv_1ea, lc_usm, lat_active):
     dat = bytearray(adas_drv_1ea)
     dat[2] = self.adrv_1ea_counter
     dat[3] = (dat[3] & 0xE3) | (lc_usm << 2)
-    dat[4] &= 0xFB
+    dat[4] = (dat[4] & 0xF8) | int(lat_active)
     crc = hkg_can_fd_checksum(0x1EA, None, dat)
     dat[0], dat[1] = crc & 0xFF, crc >> 8
     self.adrv_1ea_counter = (self.adrv_1ea_counter + 1) % 256
@@ -182,7 +180,7 @@ class AdasDrvEcuInterceptorCarController(EcuInterceptorCarControllerBase):
       steer = [] if CS.adas_drv_passthrough else [self.interceptor.create_lfa_alt(self.packer, self.CAN, apply_steer_req, self.apply_angle_last, apply_torque)]
       return steer + self.interceptor.create_lkas_alt(self.packer, self.CAN, CS.lkas, press, CC.enabled, self.apply_angle_last)
     else:
-      steer = [] if CS.adas_drv_passthrough else [self.interceptor.create_lfa(self.packer, self.CAN, CS.adas_drv_lfa, CC.enabled, apply_steer_req,
+      steer = [] if CS.adas_drv_passthrough else [self.interceptor.create_lfa(self.packer, self.CAN, CS.adas_drv_lfa, CC.latActive, apply_steer_req,
                                                                               apply_torque, press)]
       return steer + [self.interceptor.create_lkas(self.packer, self.CAN, CS.lkas, press, apply_steer_req, apply_torque)]
 

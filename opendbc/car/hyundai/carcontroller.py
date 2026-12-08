@@ -110,7 +110,7 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
     EsccCarController.__init__(self, CP, CP_SP)
     AdasDrvEcuInterceptorCarController.__init__(self, CP, CP_SP)
     MadsCarController.__init__(self)
-    LeadDataCarController.__init__(self, CP)
+    LeadDataCarController.__init__(self, CP, CP_SP)
     LongitudinalController.__init__(self, CP, CP_SP)
     IntelligentCruiseButtonManagementInterface.__init__(self, CP, CP_SP)
     self.CAN = CanBus(CP)
@@ -312,7 +312,7 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
       if self.adas_drv_intercepted:
         can_sends.append(self.interceptor.create_lfahda_cluster(self.packer, self.CAN, CS.msg_1e0, CC.enabled, self.lfa_icon))
         if CS.adas_drv_1ea:
-          can_sends.append(self.interceptor.create_adrv_0x1ea(self.CAN, CS.adas_drv_1ea, CS.adas_drv_lc_usm))
+          can_sends.append(self.interceptor.create_adrv_0x1ea(self.CAN, CS.adas_drv_1ea, CS.adas_drv_lc_usm, CC.latActive))
       else:
         can_sends.append(hyundaicanfd.create_lfahda_cluster(self.packer, self.CAN, CC.enabled, self.lfa_icon))
 
