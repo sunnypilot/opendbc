@@ -147,6 +147,8 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
 
     # steering torque
     if not self.CP_SP.flags & HyundaiFlagsSP.CANFD_ANGLE_STEERING:
+      if self.params.DYNAMIC_MAX_TORQUE:
+        self.params.update_dynamic_torque(CS.out.vEgoRaw)
       self.angle_limit_counter, apply_steer_req = common_fault_avoidance(abs(CS.out.steeringAngleDeg) >= MAX_ANGLE, CC.latActive,
                                                                          self.angle_limit_counter, MAX_ANGLE_FRAMES,
                                                                          MAX_ANGLE_CONSECUTIVE_FRAMES)
@@ -300,7 +302,7 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
       can_sends.append(create_lfa_alt(self.packer, self.CAN, apply_steer_req, self.apply_angle_last, apply_torque))
     else:
       can_sends.extend(hyundaicanfd.create_steering_messages(self.packer, self.CP, self.CP_SP, self.CAN, CC.enabled, apply_steer_req, apply_torque,
-                                                             self.apply_angle_last, self.lkas_icon))
+                                                             self.apply_angle_last, self.lkas_icon, CS.out.vEgoRaw))
 
     # prevent LFA from activating on LKA steering cars by sending "no lane lines detected" to ADAS ECU
     if self.frame % 5 == 0 and lka_steering and not self.interceptor.available:
