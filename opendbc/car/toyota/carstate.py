@@ -52,11 +52,11 @@ class CarState(CarStateBase, CarStateExt):
 
     self.acc_type = 1
     self.lkas_hud = {}
-    self.gvc = 0.0
     self.secoc_synchronization = None
-    # PCM readbacks for the longitudinal controller (None where the message layout lacks them, e.g. SecOC)
-    self.pcm_accel_net: float | None = None
-    self.pcm_acc_braking: bool | None = None
+    # PCM readbacks for the longitudinal controller
+    self.pcm_accel_net = 0.0
+    self.pcm_acc_braking = False
+    self.turbine_speed: float | None = None  # torque converter turbine speed; None on hybrids (eCVT, no torque converter)
 
   def update(self, can_parsers) -> tuple[structs.CarState, structs.CarStateSP]:
     cp = can_parsers[Bus.pt]
@@ -67,9 +67,13 @@ class CarState(CarStateBase, CarStateExt):
     cp_acc = cp_cam if (self.CP.flags & ToyotaFlags.TSS2) and not (self.CP.flags & ToyotaFlags.RADAR_ACC) else cp
 
     if not self.CP.flags & ToyotaFlags.SECOC.value:
-      self.gvc = cp.vl["VSC1S07"]["GVC"]
       self.pcm_accel_net = cp.vl["PCM_CRUISE"]["ACCEL_NET"]
       self.pcm_acc_braking = bool(cp.vl["PCM_CRUISE"]["ACC_BRAKING"])
+      if self.CP.flags & ToyotaFlags.TSS2 and cp.ts_nanos["TRANSMISSION"]["TURBINE_SPEED"] > 0:
+        self.turbine_speed = cp.vl["TRANSMISSION"]["TURBINE_SPEED"]
+    else:
+      self.pcm_accel_net = cp.vl["PCM_CRUISE_3"]["ACCEL_NET"]
+      self.pcm_acc_braking = bool(cp.vl["PCM_CRUISE_3"]["ACC_BRAKING"])
 
     ret.doorOpen = any([cp.vl["BODY_CONTROL_STATE"]["DOOR_OPEN_FL"], cp.vl["BODY_CONTROL_STATE"]["DOOR_OPEN_FR"],
                         cp.vl["BODY_CONTROL_STATE"]["DOOR_OPEN_RL"], cp.vl["BODY_CONTROL_STATE"]["DOOR_OPEN_RR"]])
@@ -223,6 +227,8 @@ class CarState(CarStateBase, CarStateExt):
     pt_messages = [
       ("BLINKERS_STATE", float('nan')),
     ]
+    if CP.flags & ToyotaFlags.TSS2 and not CP.flags & ToyotaFlags.SECOC:
+      pt_messages.append(("TRANSMISSION", float('nan')))  # not sent by hybrids
     CarStateExt.get_parser(CP, CP_SP, pt_messages)
 
     cam_messages = [
