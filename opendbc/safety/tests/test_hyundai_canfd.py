@@ -855,6 +855,31 @@ class TestHyundaiCanfdLFASteeringLongAltButtons(TestHyundaiCanfdLFASteeringLongB
     pass
 
 
+class TestHyundaiCanfdLFASteeringLongButtons10B(TestHyundaiCanfdLFASteeringLongBase, TestHyundaiCanfdLFASteeringButtons10B):
+  # Kia EV5 with alpha longitudinal: engages on 0x10b buttons, so 0x10b and the 7-bit ACCELERATOR counter stay rx checked
+
+  @property
+  def SAFETY_PARAM(self):
+    return HyundaiSafetyFlags.LONG | HyundaiSafetyFlags.CANFD_ALT_BUTTONS | self.EXTRA_SAFETY_PARAM
+
+  def setUp(self):
+    super().setUp()
+    # init_tests() clears the sunnypilot param, and the main button tests rebuild the hooks from it
+    self.safety.set_current_safety_param_sp(self._safety_param_sp)
+
+  def test_acc_cancel(self):
+    # Alt buttons does not use SCC_CONTROL to cancel if longitudinal
+    pass
+
+  def test_alt_buttons_ignored(self):
+    # with the EV5 flag, set and resume on 0x1aa must not enable controls
+    for button in (hyundai_common.Buttons.SET, hyundai_common.Buttons.RESUME):
+      self.safety.set_controls_allowed(False)
+      self._rx(self.packer.make_can_msg_safety("CRUISE_BUTTONS_ALT", self.PT_BUS, {"CRUISE_BUTTONS": button}))
+      self._rx(self.packer.make_can_msg_safety("CRUISE_BUTTONS_ALT", self.PT_BUS, {"CRUISE_BUTTONS": hyundai_common.Buttons.NONE}))
+      self.assertFalse(self.safety.get_controls_allowed())
+
+
 @parameterized_class(CAMERA_SCC_COMBOS)
 class TestHyundaiCanfdLFASteeringCCNC(TestHyundaiCanfdLFASteeringBase):
 

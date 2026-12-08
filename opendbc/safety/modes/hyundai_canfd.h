@@ -46,6 +46,15 @@
   HYUNDAI_CANFD_COMMON_RX_CHECKS(pt_bus)                                                                                                         \
   {.msg = {{0x1aa, (pt_bus), 16, 50U, .ignore_checksum = true, .max_counter = 0xffU, .ignore_quality_flag = true}, { 0 }, { 0 }}},  \
 
+// Kia EV5: ACCELERATOR is 50 Hz with a 7-bit counter, and the cruise buttons are on 0x10b at 25 Hz with the same counter.
+// The button checksum is not checked, like the other button messages (the common checksum has no 16-byte variant)
+#define HYUNDAI_CANFD_BUTTONS_10B_ACCEL_COUNTER_7BIT_RX_CHECKS(pt_bus)                                                              \
+  {.msg = {{0x35, (pt_bus), 32, 50U, .max_counter = 0x7fU, .ignore_quality_flag = true}, { 0 }, { 0 }}},                             \
+  {.msg = {{0x175, (pt_bus), 24, 50U, .max_counter = 0xffU, .ignore_quality_flag = true}, { 0 }, { 0 }}},                            \
+  {.msg = {{0xa0, (pt_bus), 24, 100U, .max_counter = 0xffU, .ignore_quality_flag = true}, { 0 }, { 0 }}},                            \
+  {.msg = {{0xea, (pt_bus), 24, 100U, .max_counter = 0xffU, .ignore_quality_flag = true}, { 0 }, { 0 }}},                            \
+  {.msg = {{0x10b, (pt_bus), 16, 25U, .ignore_checksum = true, .max_counter = 0x7fU, .ignore_quality_flag = true}, { 0 }, { 0 }}},  \
+
 // SCC_CONTROL (from ADAS unit or camera)
 #define HYUNDAI_CANFD_SCC_ADDR_CHECK(scc_bus)                                                                            \
   {.msg = {{0x1a0, (scc_bus), 32, 50U, .max_counter = 0xffU, .ignore_quality_flag = true}, { 0 }, { 0 }}},  \
@@ -406,7 +415,14 @@ static safety_config hyundai_canfd_init(uint16_t param) {
         {0xEA,  2, 24, .check_relay = true},  // MDPS
       };
 
-      if (safety_setup.hyundai_canfd_alt_buttons) {
+      // the rx hook only reads whitelisted messages, so the EV5 needs 0x10b here to engage on its buttons
+      static const RxCheck hyundai_canfd_buttons_10b_accel_counter_7bit_long_rx_checks[] = {
+        HYUNDAI_CANFD_BUTTONS_10B_ACCEL_COUNTER_7BIT_RX_CHECKS(0)
+      };
+
+      if (safety_setup.hyundai_canfd_alt_buttons && safety_setup.hyundai_canfd_accel_counter_7bit && safety_setup.hyundai_canfd_buttons_10b) {
+        SET_RX_CHECKS(hyundai_canfd_buttons_10b_accel_counter_7bit_long_rx_checks, ret);
+      } else if (safety_setup.hyundai_canfd_alt_buttons) {
         SET_RX_CHECKS(hyundai_canfd_alt_buttons_long_rx_checks, ret);
       } else {
         SET_RX_CHECKS(hyundai_canfd_long_rx_checks, ret);
@@ -490,14 +506,8 @@ static safety_config hyundai_canfd_init(uint16_t param) {
         HYUNDAI_CANFD_SCC_ADDR_CHECK(2)
       };
 
-      // Kia EV5: cruise buttons on 0x10b at 25 Hz, with the same 7-bit counter as ACCELERATOR.
-      // Checksum not checked, like the other button messages (the common checksum has no 16-byte variant)
       static const RxCheck hyundai_canfd_buttons_10b_accel_counter_7bit_rx_checks[] = {
-        {.msg = {{0x35, 0, 32, 50U, .max_counter = 0x7fU, .ignore_quality_flag = true}, { 0 }, { 0 }}},
-        {.msg = {{0x175, 0, 24, 50U, .max_counter = 0xffU, .ignore_quality_flag = true}, { 0 }, { 0 }}},
-        {.msg = {{0xa0, 0, 24, 100U, .max_counter = 0xffU, .ignore_quality_flag = true}, { 0 }, { 0 }}},
-        {.msg = {{0xea, 0, 24, 100U, .max_counter = 0xffU, .ignore_quality_flag = true}, { 0 }, { 0 }}},
-        {.msg = {{0x10b, 0, 16, 25U, .ignore_checksum = true, .max_counter = 0x7fU, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+        HYUNDAI_CANFD_BUTTONS_10B_ACCEL_COUNTER_7BIT_RX_CHECKS(0)
         HYUNDAI_CANFD_SCC_ADDR_CHECK(2)
       };
 
