@@ -56,12 +56,16 @@ class CarControllerParams:
 
       if CP.carFingerprint in (CAR.KIA_EV6,):
         self.DYNAMIC_MAX_TORQUE = True
+        self.STEER_MAX = 330
+        self.DYNAMIC_STEER_MAX = 330
         self.STEER_MAX_LOOKUP = [8, 16, 20], [330, 310, 290]
         self.STEER_DELTA_UP_LOOKUP = [8, 16, 20], [6, 3, 2]
         self.STEER_DELTA_DOWN_LOOKUP = [8, 16, 20], [6, 4, 3]
 
       elif CP.carFingerprint in (CAR.KIA_CARNIVAL_4TH_GEN,):
         self.DYNAMIC_MAX_TORQUE = True
+        self.STEER_MAX = 380
+        self.DYNAMIC_STEER_MAX = 380
         self.STEER_MAX_LOOKUP = [10, 16], [380, 310]
         self.STEER_DELTA_UP_LOOKUP = [10, 16], [2, 2]
         self.STEER_DELTA_DOWN_LOOKUP = [10, 16], [6, 5]
@@ -92,8 +96,8 @@ class CarControllerParams:
       self.STEER_THRESHOLD = 175
 
   def update_dynamic_torque(self, vEgoRaw):
-    self.STEER_MAX = round(float(np.interp(vEgoRaw, self.STEER_MAX_LOOKUP[0],
-                                           self.STEER_MAX_LOOKUP[1])))
+    self.DYNAMIC_STEER_MAX = round(float(np.interp(vEgoRaw, self.STEER_MAX_LOOKUP[0],
+                                                   self.STEER_MAX_LOOKUP[1])))
     self.STEER_DELTA_UP = round(float(np.interp(vEgoRaw, self.STEER_DELTA_UP_LOOKUP[0],
                                                        self.STEER_DELTA_UP_LOOKUP[1])))
     self.STEER_DELTA_DOWN = round(float(np.interp(vEgoRaw, self.STEER_DELTA_DOWN_LOOKUP[0],
