@@ -154,6 +154,8 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
                                                                          MAX_ANGLE_CONSECUTIVE_FRAMES)
       new_torque = int(round(actuators.torque * self.params.STEER_MAX))
       apply_torque = apply_driver_steer_torque_limits(new_torque, self.apply_torque_last, CS.out.steeringTorque, self.params)
+      if self.params.DYNAMIC_MAX_TORQUE:
+        apply_torque = int(np.clip(apply_torque, -self.params.DYNAMIC_STEER_MAX, self.params.DYNAMIC_STEER_MAX))
 
     # angle control
     else:
