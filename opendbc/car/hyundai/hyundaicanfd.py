@@ -37,7 +37,11 @@ class CanBus(CanBusBase):
     return self._cam
 
 
-def create_steering_messages(packer, CP, CP_SP, CAN, enabled, lat_active, apply_torque, apply_angle, lkas_icon):
+def get_damping_gain(v_ego_raw: float) -> int:
+  return int(np.interp(v_ego_raw, [0., 15.6, 17.8, 22.3], [100, 100, 116, 125]))
+
+
+def create_steering_messages(packer, CP, CP_SP, CAN, enabled, lat_active, apply_torque, apply_angle, lkas_icon, vEgoRaw=0.0):
   values = {
     "LKA_OptUsmSta": 2,
     "LKA_SysIndReq": 2 if enabled else 1,
@@ -46,7 +50,7 @@ def create_steering_messages(packer, CP, CP_SP, CAN, enabled, lat_active, apply_
     "ActToiSta": 1 if lat_active else 0,
     "LKA_UsmMod": 0,  # hide LKAS settings
     "LKA_RcgSta": 0,  # lane recognition status (0 for "not recognized")
-    "Damping_Gain": 100,  # can potentially tuned for better perf [3, 200]
+    "Damping_Gain": get_damping_gain(vEgoRaw),
   }
 
   # Angle control doesn't support using LFA yet

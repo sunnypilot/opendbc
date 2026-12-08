@@ -2,7 +2,7 @@ from enum import IntEnum
 
 from opendbc.car import structs
 from opendbc.car.can_definitions import CanData
-from opendbc.car.hyundai.hyundaicanfd import hkg_can_fd_checksum
+from opendbc.car.hyundai.hyundaicanfd import get_damping_gain, hkg_can_fd_checksum
 from opendbc.car.hyundai.values import HyundaiFlags
 
 from opendbc.sunnypilot.car.hyundai.interceptors.ecu_interceptor import EcuInterceptorBase, \
@@ -58,7 +58,7 @@ class AdasDrvEcuInterceptor(EcuInterceptorBase):
     return packer.make_can_msg("LFA_ALT", CAN.ECAN, values)
 
   @staticmethod
-  def create_lfa(packer, CAN, adas_drv_lfa, enabled, lat_active, apply_torque, lfa_button):
+  def create_lfa(packer, CAN, adas_drv_lfa, enabled, lat_active, apply_torque, lfa_button, v_ego_raw=0.0):
     # the ADAS DRV's own frame, as with its 0x161: its settings and warnings pass, steering, control and sounds are ours
     values = {k: v for k, v in adas_drv_lfa.items() if k not in ("CHECKSUM", "COUNTER")}
     values |= {
@@ -70,7 +70,7 @@ class AdasDrvEcuInterceptor(EcuInterceptorBase):
       "LKA_HndsoffSnd": 0,
       "LKA_StrSnd": 0,
       "FCA_ESA_CtrlSta": 0,
-      "Damping_Gain": 100,
+      "Damping_Gain": get_damping_gain(v_ego_raw),
       "LFA_BUTTON": 1 if lfa_button else 0,
     }
     return packer.make_can_msg("LFA", CAN.ECAN, values)
@@ -183,7 +183,7 @@ class AdasDrvEcuInterceptorCarController(EcuInterceptorCarControllerBase):
       return steer + self.interceptor.create_lkas_alt(self.packer, self.CAN, CS.lkas, press, CC.enabled, self.apply_angle_last)
     else:
       steer = [] if CS.adas_drv_passthrough else [self.interceptor.create_lfa(self.packer, self.CAN, CS.adas_drv_lfa, CC.enabled, apply_steer_req,
-                                                                              apply_torque, press)]
+                                                                              apply_torque, press, CS.out.vEgoRaw)]
       return steer + [self.interceptor.create_lkas(self.packer, self.CAN, CS.lkas, press, apply_steer_req, apply_torque)]
 
   def initialize(self, CP: structs.CarParams, CP_SP: structs.CarParamsSP) -> AdasDrvEcuInterceptor:
