@@ -183,6 +183,7 @@ FW_VERSIONS_EXT = {
       b'\xf1\x00KA4HMFC  AT USA LHD 1.00 1.00 99210-R0700 250324',
       b'\xf1\x00KA4HMFC  AT USA LHD 1.00 1.05 99210-R0500 240305',
       b'\xf1\x00KA4 MFC  AT USA LHD 1.00 1.00 99210-R0700 250324',
+      b'\xf1\x00KA4 MFC  AT USA LHD 1.00 1.05 99210-R0500 240305',
     ],
     (Ecu.fwdRadar, 0x7d0, None): [
       b'\xf1\x00KAhe RDR -----      1.00 1.01 99110-ES500         ',

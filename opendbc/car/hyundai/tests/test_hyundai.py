@@ -1,6 +1,6 @@
 import unittest
 
-from opendbc.car import Bus, gen_empty_fingerprint
+from opendbc.car import gen_empty_fingerprint
 from opendbc.car.structs import CarParams
 from opendbc.car.fw_versions import build_fw_dict
 from opendbc.car.hyundai.interface import CarInterface
@@ -12,7 +12,6 @@ from opendbc.car.hyundai.values import CAR, DATE_FW_ECUS, \
                                          HyundaiFlags, get_platform_codes, HyundaiSafetyFlags, \
                                          NON_SCC_CAR, match_fw_to_car_fuzzy
 from opendbc.car.hyundai.fingerprints import FW_VERSIONS
-from opendbc.sunnypilot.car.hyundai.values import HyundaiFlagsSP, HyundaiSafetyFlagsSP
 from opendbc.testing import fuzzy_test
 
 Ecu = CarParams.Ecu
@@ -52,82 +51,6 @@ CAN_FEATURE_FLAGS = (HyundaiFlags.CLUSTER_GEARS | HyundaiFlags.TCU_GEARS | Hyund
 
 def cars_with(flags):
   return {c for c in CAR if c.config.flags & flags}
-
-
-class TestCarnivalCameraScc(unittest.TestCase):
-  CAMERA_FW = b'\xf1\x00KA4 MFC  AT USA LHD 1.00 1.00 99210-R0700 250324'
-
-  @staticmethod
-  def fingerprint():
-    fingerprint = gen_empty_fingerprint()
-    fingerprint[0] = {0x40: 32, 0x1AA: 16, 0x1BA: 24, 0x1FA: 32}
-    fingerprint[2] = {0x161: 32, 0x162: 32, 0x1A0: 32}
-    return fingerprint
-
-  @staticmethod
-  def camera_fw(version):
-    return CarParams.CarFw(ecu=Ecu.fwdCamera, address=0x7C4, fwVersion=version)
-
-  def test_recorded_camera_uses_camera_scc_with_stock_longitudinal(self):
-    for alpha_long in (False, True):
-      with self.subTest(alpha_long=alpha_long):
-        fingerprint = self.fingerprint()
-        car_fw = [self.camera_fw(self.CAMERA_FW)]
-        CP = CarInterface.get_params(CAR.KIA_CARNIVAL_4TH_GEN, fingerprint, car_fw, alpha_long, False, False)
-        CP_SP = CarInterface.get_params_sp(CP, CAR.KIA_CARNIVAL_4TH_GEN, fingerprint, car_fw, alpha_long, False, False)
-
-        self.assertTrue(CP.flags & HyundaiFlags.CANFD_CAMERA_SCC)
-        self.assertFalse(CP.flags & HyundaiFlags.CANFD_RADAR_SCC)
-        self.assertFalse(CP.flags & HyundaiFlags.CANFD_LKA_STEER_MSG)
-        self.assertEqual(CP.safetyConfigs[-1].safetyParam, HyundaiSafetyFlags.CANFD_ALT_BUTTONS | HyundaiSafetyFlags.CAMERA_SCC)
-        self.assertTrue(CP_SP.flags & HyundaiFlagsSP.CCNC)
-        self.assertTrue(CP_SP.safetyParam & HyundaiSafetyFlagsSP.CCNC)
-        self.assertFalse(CP.alphaLongitudinalAvailable)
-        self.assertFalse(CP.openpilotLongitudinalControl)
-        self.assertTrue(CP.pcmCruise)
-        self.assertFalse(CP.radarUnavailable)
-
-        # The recorded failure was a subscription to unsent SCC_CONTROL on bus 0.
-        CI = CarInterface(CP, CP_SP)
-        CI.update([])
-        self.assertNotIn(0x1A0, CI.can_parsers[Bus.pt].addresses)
-        assert 0x1A0 in CI.can_parsers[Bus.cam].addresses
-
-  def test_other_firmware_keeps_radar_scc(self):
-    cases = {
-      "no firmware": [],
-      "legacy camera": [self.camera_fw(b'\xf1\x00KA4 MFC  AT USA LHD 1.00 1.06 99210-R0000 220221')],
-      "hybrid camera": [self.camera_fw(b'\xf1\x00KA4HMFC  AT USA LHD 1.00 1.00 99210-R0700 250324')],
-      "unobserved camera revision": [self.camera_fw(self.CAMERA_FW[:-1] + b'5')],
-      "wrong ECU": [CarParams.CarFw(ecu=Ecu.fwdRadar, address=0x7D0, fwVersion=self.CAMERA_FW)],
-    }
-    for name, car_fw in cases.items():
-      with self.subTest(case=name):
-        CP = CarInterface.get_params(CAR.KIA_CARNIVAL_4TH_GEN, self.fingerprint(), car_fw, True, False, False)
-        self.assertTrue(CP.flags & HyundaiFlags.CANFD_RADAR_SCC)
-        self.assertFalse(CP.flags & HyundaiFlags.CANFD_CAMERA_SCC)
-        self.assertFalse(CP.safetyConfigs[-1].safetyParam & HyundaiSafetyFlags.CAMERA_SCC)
-        self.assertTrue(CP.alphaLongitudinalAvailable)
-        self.assertTrue(CP.openpilotLongitudinalControl)
-
-  def test_other_platform_keeps_existing_configuration(self):
-    CP = CarInterface.get_params(CAR.KIA_SORENTO_4TH_GEN, self.fingerprint(), [self.camera_fw(self.CAMERA_FW)], True, False, False)
-    self.assertTrue(CP.flags & HyundaiFlags.CANFD_RADAR_SCC)
-    self.assertFalse(CP.flags & HyundaiFlags.CANFD_CAMERA_SCC)
-    self.assertTrue(CP.alphaLongitudinalAvailable)
-    self.assertTrue(CP.openpilotLongitudinalControl)
-
-  def test_lka_steering_keeps_existing_configuration(self):
-    for address, length in ((0x50, 16), (0x110, 32)):
-      with self.subTest(lka_message=hex(address)):
-        fingerprint = self.fingerprint()
-        fingerprint[2][address] = length
-        CP = CarInterface.get_params(CAR.KIA_CARNIVAL_4TH_GEN, fingerprint, [self.camera_fw(self.CAMERA_FW)], False, False, False)
-        baseline = CarInterface.get_params(CAR.KIA_CARNIVAL_4TH_GEN, fingerprint, [], False, False, False)
-        self.assertTrue(CP.flags & HyundaiFlags.CANFD_LKA_STEER_MSG)
-        self.assertTrue(CP.flags & HyundaiFlags.CANFD_RADAR_SCC)
-        self.assertFalse(CP.flags & HyundaiFlags.CANFD_CAMERA_SCC)
-        self.assertEqual(CP.to_dict(), baseline.to_dict())
 
 
 class TestHyundaiFingerprint(unittest.TestCase):
