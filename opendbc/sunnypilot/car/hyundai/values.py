@@ -15,8 +15,10 @@ class HyundaiSafetyFlagsSP:
   HAS_LDA_BUTTON = 4
   NON_SCC = 8
   CCNC = 16
+  CANFD_ACCEL_COUNTER_7BIT = 32
   CANFD_LFA_ALT_STEER = 64
   CANFD_ANGLE_STEERING = 128
+  CANFD_BUTTONS_10B = 256
 
 
 # Angle steering vehicle model IDs — encoded in safety_param_sp bits [11:14]. Bit 15 stays unused: CarParamsSP.safetyParam is Int16.

@@ -58,6 +58,12 @@ static uint8_t hyundai_canfd_get_counter(const CANPacket_t *msg) {
   uint8_t ret = 0;
   if (GET_LEN(msg) == 8U) {
     ret = msg->data[1] >> 4;
+  } else if (safety_setup.hyundai_canfd_accel_counter_7bit && (msg->addr == 0x35U)) {
+    // Kia EV5: ACCELERATOR counter is 7 bits, in data[2] bits 1-7 (bit 0 is always set)
+    ret = msg->data[2] >> 1;
+  } else if (safety_setup.hyundai_canfd_buttons_10b && (msg->addr == 0x10bU)) {
+    // Kia EV5: the cruise buttons counter also steps by 2 over odd values
+    ret = msg->data[2] >> 1;
   } else {
     ret = msg->data[2];
   }
@@ -83,11 +89,19 @@ static void hyundai_canfd_rx_hook(const CANPacket_t *msg) {
   }
 
   // cruise buttons
-  const unsigned int button_addr = safety_setup.hyundai_canfd_alt_buttons ? 0x1aaU : 0x1cfU;
+  unsigned int button_addr = safety_setup.hyundai_canfd_alt_buttons ? 0x1aaU : 0x1cfU;
+  if (safety_setup.hyundai_canfd_buttons_10b) {
+    button_addr = 0x10bU;
+  }
   if (msg_matches(msg, button_addr, pt_bus)) {
     bool main_button = false;
     uint8_t cruise_button = 0U;
-    if (msg_matches(msg, 0x1cfU, pt_bus)) {
+    if (button_addr == 0x10bU) {
+      // Kia EV5: buttons in byte 10, main button bit 83, LFA button bit 87
+      cruise_button = msg->data[10] & 0x7U;
+      main_button = GET_BIT(msg, 83U);
+      safety.mads_button_press = GET_BIT(msg, 87U) ? MADS_BUTTON_PRESSED : MADS_BUTTON_NOT_PRESSED;
+    } else if (msg_matches(msg, 0x1cfU, pt_bus)) {
       cruise_button = msg->data[2] & 0x7U;
       main_button = GET_BIT(msg, 19U);
       safety.mads_button_press = GET_BIT(msg, 23U) ? MADS_BUTTON_PRESSED : MADS_BUTTON_NOT_PRESSED;
@@ -355,6 +369,8 @@ static safety_config hyundai_canfd_init(uint16_t param) {
   safety_setup.hyundai_canfd_lka_steer_msg_alt = GET_FLAG(param, HYUNDAI_PARAM_CANFD_LKA_STEER_MSG_ALT);
   safety_setup.hyundai_canfd_angle_steering = GET_FLAG(safety_setup.current_safety_param_sp, HYUNDAI_PARAM_SP_CANFD_ANGLE_STEERING);
   safety_setup.hyundai_canfd_angle_model_id = hyundai_get_angle_model_id(safety_setup.current_safety_param_sp);
+  safety_setup.hyundai_canfd_accel_counter_7bit = GET_FLAG(safety_setup.current_safety_param_sp, HYUNDAI_PARAM_SP_CANFD_ACCEL_COUNTER_7BIT);
+  safety_setup.hyundai_canfd_buttons_10b = GET_FLAG(safety_setup.current_safety_param_sp, HYUNDAI_PARAM_SP_CANFD_BUTTONS_10B);
   safety_setup.hyundai_canfd_lfa_alt_steer = GET_FLAG(safety_setup.current_safety_param_sp, HYUNDAI_PARAM_SP_CANFD_LFA_ALT_STEER) &&
                                              safety_setup.hyundai_canfd_angle_steering && !safety_setup.hyundai_canfd_lka_steer_msg &&
                                              safety_setup.hyundai_camera_scc && safety_setup.hyundai_ccnc;
@@ -474,6 +490,17 @@ static safety_config hyundai_canfd_init(uint16_t param) {
         HYUNDAI_CANFD_SCC_ADDR_CHECK(2)
       };
 
+      // Kia EV5: cruise buttons on 0x10b at 25 Hz, with the same 7-bit counter as ACCELERATOR.
+      // Checksum not checked, like the other button messages (the common checksum has no 16-byte variant)
+      static const RxCheck hyundai_canfd_buttons_10b_accel_counter_7bit_rx_checks[] = {
+        {.msg = {{0x35, 0, 32, 50U, .max_counter = 0x7fU, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+        {.msg = {{0x175, 0, 24, 50U, .max_counter = 0xffU, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+        {.msg = {{0xa0, 0, 24, 100U, .max_counter = 0xffU, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+        {.msg = {{0xea, 0, 24, 100U, .max_counter = 0xffU, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+        {.msg = {{0x10b, 0, 16, 25U, .ignore_checksum = true, .max_counter = 0x7fU, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+        HYUNDAI_CANFD_SCC_ADDR_CHECK(2)
+      };
+
       static const CanMsg hyundai_canfd_lfa_steering_camera_scc_tx_msgs[] = {
         HYUNDAI_CANFD_LFA_STEERING_CAMERA_SCC_TX_MSGS(false)
       };
@@ -497,7 +524,9 @@ static safety_config hyundai_canfd_init(uint16_t param) {
         SET_TX_MSGS(hyundai_canfd_lfa_steering_camera_scc_tx_msgs, ret);
       }
 
-      if (safety_setup.hyundai_canfd_alt_buttons) {
+      if (safety_setup.hyundai_canfd_alt_buttons && safety_setup.hyundai_canfd_accel_counter_7bit && safety_setup.hyundai_canfd_buttons_10b) {
+        SET_RX_CHECKS(hyundai_canfd_buttons_10b_accel_counter_7bit_rx_checks, ret);
+      } else if (safety_setup.hyundai_canfd_alt_buttons) {
         SET_RX_CHECKS(hyundai_canfd_alt_buttons_rx_checks, ret);
       } else {
         SET_RX_CHECKS(hyundai_canfd_rx_checks, ret);
