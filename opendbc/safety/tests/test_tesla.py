@@ -3,7 +3,8 @@ import unittest
 import numpy as np
 
 from opendbc.car.lateral import get_max_angle_delta_vm, get_max_angle_vm
-from opendbc.car.tesla.values import CANBUS, CarControllerParams, STEER_DISENGAGE_THRESHOLD, TeslaSafetyFlags
+from opendbc.car.tesla.teslacan import get_steer_ctrl_type
+from opendbc.car.tesla.values import CarControllerParams, TeslaSafetyFlags, TeslaFlags, CANBUS
 from opendbc.car.tesla.carcontroller import get_safety_CP
 from opendbc.car.structs import CarParams
 from opendbc.car.vehicle_model import VehicleModel
@@ -12,7 +13,7 @@ import opendbc.safety.tests.common as common
 from opendbc.safety.tests.libsafety import libsafety_py
 from opendbc.safety.tests.common import CANPackerSafety, away_round, round_speed, speeds_within_delta
 
-from opendbc.sunnypilot.car.tesla.values import TeslaSafetyFlagsSP
+from opendbc.sunnypilot.car.tesla.values import STEER_DISENGAGE_THRESHOLD, TeslaSafetyFlagsSP
 
 MSG_DAS_steeringControl = 0x488
 MSG_APS_eacMonitor = 0x27d
@@ -66,6 +67,10 @@ class TestTeslaSafetyBase(common.CarSafetyTest, common.AngleSteeringSafetyTest, 
     self.steer_control_types = {d: v for v, d in self.define.dv["DAS_steeringControl"]["DAS_steeringControlType"].items()}
 
   def _angle_cmd_msg(self, angle: float, state: bool | int, increment_timer: bool = True, bus: int = 0):
+    # If FSD 14, translate steer control type to new flipped definition
+    if self.safety.get_current_safety_param() & TeslaSafetyFlags.FSD_14:
+      state = get_steer_ctrl_type(TeslaFlags.FSD_14, int(state))
+
     values = {"DAS_steeringAngleRequest": angle, "DAS_steeringControlType": int(state)}
     if increment_timer:
       self.safety.set_timer(self.cnt_angle_cmd * int(1e6 / self.LATERAL_FREQUENCY))
@@ -171,11 +176,25 @@ class TestTeslaSafetyBase(common.CarSafetyTest, common.AngleSteeringSafetyTest, 
           self.assertFalse(self.safety.get_steering_disengage_prev())
 
   def test_steering_wheel_torque_disengage(self):
+    # Without COOP_STEERING safety param, high torsion-bar torque does not trigger instantaneous disengage
+    for torsion_bar_torque in (-STEER_DISENGAGE_THRESHOLD - 0.01, STEER_DISENGAGE_THRESHOLD + 0.01):
+      self.safety.set_controls_allowed(True)
+      self.assertTrue(self._rx(self._angle_meas_msg(0, torsion_bar_torque=torsion_bar_torque)))
+      self.assertTrue(self.safety.get_controls_allowed())
+      self.assertFalse(self.safety.get_steering_disengage_prev())
+
+    # With COOP_STEERING safety param, disengage above threshold while ignoring UNDEFINABLE_DATA/SNA (raw 4094/4095)
+    self.safety.set_current_safety_param_sp(TeslaSafetyFlagsSP.COOP_STEERING)
+    self.safety.set_safety_hooks(CarParams.SafetyModel.tesla, self.SAFETY_PARAM)
+    self.safety.init_tests()
+
     for torsion_bar_torque, should_disengage in (
       (-STEER_DISENGAGE_THRESHOLD - 0.01, True),
       (-STEER_DISENGAGE_THRESHOLD, False),
       (STEER_DISENGAGE_THRESHOLD, False),
       (STEER_DISENGAGE_THRESHOLD + 0.01, True),
+      (20.44, False),  # raw 4094: UNDEFINABLE_DATA
+      (20.45, False),  # raw 4095: SNA
     ):
       self.safety.set_controls_allowed(True)
 
@@ -375,6 +394,10 @@ class TestTeslaStockSafety(TestTeslaSafetyBase):
     self.assertFalse(self._tx(no_aeb_msg))
 
 
+class TestTeslaFSD14StockSafety(TestTeslaStockSafety):
+  SAFETY_PARAM = TeslaSafetyFlags.FSD_14
+
+
 class TestTeslaLongitudinalSafety(TestTeslaSafetyBase):
   SAFETY_PARAM = TeslaSafetyFlags.LONG_CONTROL
 
@@ -421,6 +444,10 @@ class TestTeslaLongitudinalSafety(TestTeslaSafetyBase):
     self.assertFalse(self._tx(self._long_control_msg(set_speed=10, accel_limits=(-1.1, -0.6))))
     self.assertFalse(self._tx(self._long_control_msg(set_speed=0, accel_limits=(-0.6, -1.1))))
     self.assertFalse(self._tx(self._long_control_msg(set_speed=0, accel_limits=(-0.1, -0.1))))
+
+
+class TestTeslaFSD14LongitudinalSafety(TestTeslaLongitudinalSafety):
+  SAFETY_PARAM = TeslaSafetyFlags.LONG_CONTROL | TeslaSafetyFlags.FSD_14
 
 
 class TestTeslaIgnition(common.CanIgnitionSafetyTest):

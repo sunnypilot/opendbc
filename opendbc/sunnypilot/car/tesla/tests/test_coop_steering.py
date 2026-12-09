@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from opendbc.can import CANParser
 from opendbc.car import Bus, structs
 from opendbc.car.tesla.carcontroller import CarController, get_safety_CP
+from opendbc.car.tesla.carstate import CarState
 from opendbc.car.tesla.interface import CarInterface
 from opendbc.car.tesla.values import CANBUS, DBC, CAR
 from opendbc.car.vehicle_model import VehicleModel
@@ -23,7 +24,7 @@ from opendbc.sunnypilot.car.tesla.coop_steering import (
   STEER_RESUME_RATE_LIMIT_RAMP_RATE,
   CoopSteeringCarController,
 )
-from opendbc.sunnypilot.car.tesla.values import TeslaFlagsSP
+from opendbc.sunnypilot.car.tesla.values import STEER_DISENGAGE_THRESHOLD, TeslaFlagsSP, TeslaSafetyFlagsSP
 
 
 @dataclass
@@ -55,16 +56,38 @@ class TestTeslaCoopSteering(unittest.TestCase):
   def _warm_up(self, ctrl: CoopSteeringCarController, cp_sp: structs.CarParamsSP, v_ego: float = 15.0, frames: int = 50):
     cs = make_cs(v_ego=v_ego)
     for _ in range(frames):
-      ctrl.update(0.0, True, cp_sp, cs, self.VM)
+      ctrl.update_coop_steering(0.0, True, cp_sp, cs, self.VM)
 
-  def test_disabled_ignores_driver_torque(self):
+  def test_disabled_bypasses_all_coop_behavior(self):
     ctrl = CoopSteeringCarController()
-    self._warm_up(ctrl, self.CP_SP_OFF, v_ego=15.0)
-    cs = make_cs(v_ego=15.0, steering_torque=2.0)
-    res = ctrl.update(0.0, True, self.CP_SP_OFF, cs, self.VM)
-    self.assertEqual(res.steeringAngleDeg, 0.0)
-    self.assertTrue(res.lat_active)
-    self.assertEqual(ctrl.angle_override, 0.0)
+    cs = make_cs(v_ego=15.0, steering_torque=2.0, steering_rate=80.0, steering_disengage=True)
+
+    # Disabled coop steering must not ramp-limit engagement or apply driver torque override
+    self.assertEqual(ctrl.update_coop_steering(30.0, True, self.CP_SP_OFF, cs, self.VM), 30.0)
+    self.assertEqual(ctrl.coop_angle_override, 0.0)
+
+    # Disabled coop steering uses stock hands_on_level < 3 logic and ignores steeringRateDeg / steeringDisengage
+    self.assertTrue(ctrl.get_lat_active(True, FakeCarStateWrapper(out=cs, hands_on_level=2), self.CP_SP_OFF))
+    self.assertFalse(ctrl.get_lat_active(True, FakeCarStateWrapper(out=cs, hands_on_level=3), self.CP_SP_OFF))
+
+  def test_carstate_ext_torque_disengage_gated_and_sna_guarded(self):
+    dbc_names = DBC[CAR.TESLA_MODEL_Y]
+    packer = CANPackerSafety(dbc_names[Bus.party])
+
+    for cp_sp, expected_over_thresh in ((self.CP_SP_OFF, False), (self.CP_SP_ON, True)):
+      cs_inst = CarState(self.CP, cp_sp)
+      parsers = CarState.get_can_parsers(self.CP, cp_sp)
+      for torque, should_disengage in (
+        (STEER_DISENGAGE_THRESHOLD, False),
+        (STEER_DISENGAGE_THRESHOLD + 0.05, expected_over_thresh),
+        (-STEER_DISENGAGE_THRESHOLD - 0.05, expected_over_thresh),
+        (20.44, False),  # raw 4094: UNDEFINABLE_DATA
+        (20.45, False),  # raw 4095: SNA
+      ):
+        pkt = packer.make_can_msg_safety("EPAS3S_sysStatus", 0, {"EPAS3S_torsionBarTorque": -torque})
+        parsers[Bus.party].update([(0, [(pkt.addr, bytes(pkt.data), pkt.bus)])])
+        ret, _ = cs_inst.update(parsers)
+        self.assertEqual(ret.steeringDisengage, should_disengage, f"{cp_sp.flags=}, {torque=}")
 
   def test_deadzone(self):
     for v_ego in (0.0, 5.0, 15.0, 30.0):
@@ -72,9 +95,9 @@ class TestTeslaCoopSteering(unittest.TestCase):
       self._warm_up(ctrl, self.CP_SP_ON, v_ego=v_ego)
       for torque in (-STEER_OVERRIDE_MIN_TORQUE, -0.2, 0.0, 0.2, STEER_OVERRIDE_MIN_TORQUE):
         cs = make_cs(v_ego=v_ego, steering_torque=torque)
-        res = ctrl.update(0.0, True, self.CP_SP_ON, cs, self.VM)
-        self.assertEqual(ctrl.angle_override, 0.0, f"{v_ego=}, {torque=}")
-        self.assertEqual(res.steeringAngleDeg, 0.0, f"{v_ego=}, {torque=}")
+        angle = ctrl.update_coop_steering(0.0, True, self.CP_SP_ON, cs, self.VM)
+        self.assertEqual(ctrl.coop_angle_override, 0.0, f"{v_ego=}, {torque=}")
+        self.assertEqual(angle, 0.0, f"{v_ego=}, {torque=}")
 
   def test_works_across_low_and_high_speeds(self):
     # Verify cooperative steering responds cleanly below old 14-24 mph cutoff and gets stiffer at highway speed
@@ -85,8 +108,7 @@ class TestTeslaCoopSteering(unittest.TestCase):
       cs = make_cs(v_ego=v_ego, steering_torque=1.5)
       angle = 0.0
       for _ in range(150):
-        res = ctrl.update(0.0, True, self.CP_SP_ON, cs, self.VM)
-        angle = res.steeringAngleDeg
+        angle = ctrl.update_coop_steering(0.0, True, self.CP_SP_ON, cs, self.VM)
       self.assertGreater(angle, 1.0, f"expected positive coop deflection at {v_ego=} m/s")
       steady_angles[v_ego] = angle
 
@@ -102,19 +124,19 @@ class TestTeslaCoopSteering(unittest.TestCase):
 
       # Push left
       cs_push = make_cs(v_ego=v_ego, steering_torque=1.5)
+      peak_angle = 0.0
       for _ in range(50):
-        res = ctrl.update(0.0, True, self.CP_SP_ON, cs_push, self.VM)
-      peak_angle = res.steeringAngleDeg
+        peak_angle = ctrl.update_coop_steering(0.0, True, self.CP_SP_ON, cs_push, self.VM)
       self.assertGreater(peak_angle, 1.0)
 
       # Release and ensure smooth monotonic exponential return to 0 without sign reversal
       cs_rel = make_cs(v_ego=v_ego, steering_torque=0.0)
       prev = peak_angle
       for _ in range(400):
-        res = ctrl.update(0.0, True, self.CP_SP_ON, cs_rel, self.VM)
-        self.assertLessEqual(res.steeringAngleDeg, prev + 1e-9)
-        self.assertGreaterEqual(res.steeringAngleDeg, 0.0)
-        prev = res.steeringAngleDeg
+        angle = ctrl.update_coop_steering(0.0, True, self.CP_SP_ON, cs_rel, self.VM)
+        self.assertLessEqual(angle, prev + 1e-9)
+        self.assertGreaterEqual(angle, 0.0)
+        prev = angle
       self.assertLess(prev, 0.01)
 
   def test_same_direction_upstream_delta_not_double_counted(self):
@@ -124,44 +146,46 @@ class TestTeslaCoopSteering(unittest.TestCase):
     self._warm_up(ctrl_moving, self.CP_SP_ON, v_ego=10.0)
 
     cs = make_cs(v_ego=10.0, steering_torque=1.5)
-    ctrl_static.update(0.0, True, self.CP_SP_ON, cs, self.VM)
-    ctrl_moving.update(0.5, True, self.CP_SP_ON, cs, self.VM)
+    ctrl_static.update_coop_steering(0.0, True, self.CP_SP_ON, cs, self.VM)
+    ctrl_moving.update_coop_steering(0.5, True, self.CP_SP_ON, cs, self.VM)
 
-    self.assertLess(ctrl_moving.angle_override, ctrl_static.angle_override)
+    self.assertLess(ctrl_moving.coop_angle_override, ctrl_static.coop_angle_override)
 
   def test_progressive_anti_windup_at_saturation(self):
     ctrl = CoopSteeringCarController()
     self._warm_up(ctrl, self.CP_SP_ON, v_ego=30.0)
     cs = make_cs(v_ego=30.0, steering_torque=2.4)
+    angle = 0.0
     for _ in range(100):
-      res = ctrl.update(8.0, True, self.CP_SP_ON, cs, self.VM)
-    # angle_override must stay bounded to saturated command minus upstream angle
-    self.assertLessEqual(ctrl.angle_override, res.steeringAngleDeg - 8.0 + 1e-6)
+      angle = ctrl.update_coop_steering(8.0, True, self.CP_SP_ON, cs, self.VM)
+    # coop_angle_override must stay bounded to saturated command minus upstream angle
+    self.assertLessEqual(ctrl.coop_angle_override, angle - 8.0 + 1e-6)
 
   def test_engage_ramp_rate_limit(self):
     ctrl = CoopSteeringCarController()
     cs = make_cs(v_ego=10.0, steering_angle=0.0)
-    ctrl.update(0.0, False, self.CP_SP_ON, cs, self.VM)
+    ctrl.update_coop_steering(0.0, False, self.CP_SP_ON, cs, self.VM)
 
-    res1 = ctrl.update(30.0, True, self.CP_SP_ON, cs, self.VM)
+    angle1 = ctrl.update_coop_steering(30.0, True, self.CP_SP_ON, cs, self.VM)
     expected_first_step = STEER_RESUME_RATE_LIMIT_RAMP_RATE * DT_LAT_CTRL**2
-    self.assertAlmostEqual(res1.steeringAngleDeg, expected_first_step, places=5)
+    self.assertAlmostEqual(angle1, expected_first_step, places=5)
 
-    res2 = ctrl.update(30.0, True, self.CP_SP_ON, cs, self.VM)
-    self.assertAlmostEqual(res2.steeringAngleDeg, 3 * expected_first_step, places=5)
+    angle2 = ctrl.update_coop_steering(30.0, True, self.CP_SP_ON, cs, self.VM)
+    self.assertAlmostEqual(angle2, 3 * expected_first_step, places=5)
 
   def test_invalid_and_sna_torque_ignored(self):
     ctrl = CoopSteeringCarController()
     self._warm_up(ctrl, self.CP_SP_ON, v_ego=15.0)
     for bad_torque in (-20.45, -20.44, 20.44, 20.45, math.nan, math.inf, -math.inf):
       cs = make_cs(v_ego=15.0, steering_torque=bad_torque)
-      res = ctrl.update(0.0, True, self.CP_SP_ON, cs, self.VM)
-      self.assertEqual(ctrl.angle_override, 0.0)
-      self.assertEqual(res.steeringAngleDeg, 0.0)
+      angle = ctrl.update_coop_steering(0.0, True, self.CP_SP_ON, cs, self.VM)
+      self.assertEqual(ctrl.coop_angle_override, 0.0)
+      self.assertEqual(angle, 0.0)
 
   def test_carcontroller_always_sends_angle_control_and_high_rate_entry_guard(self):
     dbc_names = DBC[CAR.TESLA_MODEL_Y]
     cc_inst = CarController(dbc_names, self.CP, self.CP_SP_ON)
+    self.assertIsInstance(cc_inst, CoopSteeringCarController)
     parser = CANParser(dbc_names[Bus.party], [], CANBUS.party)
 
     CC_builder = structs.CarControl(latActive=True)
@@ -173,7 +197,7 @@ class TestTeslaCoopSteering(unittest.TestCase):
     cs_high_rate = FakeCarStateWrapper(out=make_cs(v_ego=10.0, steering_rate=50.0))
     _, can_sends = cc_inst.update(CC, CC_SP, cs_high_rate, 0)
     parser.update([(0, [(addr, dat, bus) for addr, dat, bus in can_sends])])
-    self.assertFalse(cc_inst.lat_active)
+    self.assertFalse(cc_inst.coop_lat_active)
     self.assertEqual(parser.vl["DAS_steeringControl"]["DAS_steeringControlType"], 0)
 
     # Once rate drops below 40 deg/s, engages with ANGLE_CONTROL (1), never LANE_KEEP_ASSIST (2)
@@ -182,7 +206,7 @@ class TestTeslaCoopSteering(unittest.TestCase):
       cs_ok = FakeCarStateWrapper(out=make_cs(v_ego=speed, steering_rate=10.0, steering_torque=1.2))
       new_actuators, can_sends = cc_inst.update(CC, CC_SP, cs_ok, 0)
       parser.update([(0, [(addr, dat, bus) for addr, dat, bus in can_sends])])
-      self.assertTrue(cc_inst.lat_active)
+      self.assertTrue(cc_inst.coop_lat_active)
       self.assertEqual(parser.vl["DAS_steeringControl"]["DAS_steeringControlType"], 1)
       self.assertAlmostEqual(new_actuators.steeringAngleDeg, cc_inst.apply_angle_last, places=5)
 
@@ -190,7 +214,7 @@ class TestTeslaCoopSteering(unittest.TestCase):
     cs_fast_turn = FakeCarStateWrapper(out=make_cs(v_ego=5.0, steering_rate=80.0, steering_torque=1.5))
     cc_inst.frame = 2
     cc_inst.update(CC, CC_SP, cs_fast_turn, 0)
-    self.assertTrue(cc_inst.lat_active)
+    self.assertTrue(cc_inst.coop_lat_active)
 
   def test_closed_loop_no_oscillation_and_panda_safety_compliant(self):
     """Simulate Tesla EPAS (100ms delay) + human arm stiffness + real compiled libsafety across speeds."""
@@ -200,7 +224,7 @@ class TestTeslaCoopSteering(unittest.TestCase):
 
     for v_ego in (2.0, 5.0, 10.0, 15.0, 30.0):
       with self.subTest(v_ego=v_ego):
-        safety.set_current_safety_param_sp(0)
+        safety.set_current_safety_param_sp(TeslaSafetyFlagsSP.COOP_STEERING)
         safety.set_safety_hooks(structs.CarParams.SafetyModel.tesla, 0)
         safety.init_tests()
 
@@ -223,7 +247,7 @@ class TestTeslaCoopSteering(unittest.TestCase):
         prev_meas = 0.0
         post_release_angles: list[float] = []
 
-        # 600 control steps @ 50Hz = 12s (0..1s warmup, 1..2.2s human nudge, 2.2..12s release & settle)
+        # 600 control steps @ 50Hz = 12s (0..1s warm-up, 1..2.2s human nudge, 2.2..12s release & settle)
         for step in range(600):
           safety.set_timer(step * 20_000)
 
@@ -261,7 +285,7 @@ class TestTeslaCoopSteering(unittest.TestCase):
           self.assertTrue(safety.safety_tx_hook(tx_pkt), f"safety_tx_hook rejected frame at {v_ego=}, {step=}")
 
           # Advance EPAS plant (5-frame delay + first-order servo tracking)
-          cmd_angle = cc_inst.coop_steer.coop_apply_angle_sat_last
+          cmd_angle = cc_inst.coop_apply_angle_sat_last
           delayed_cmd = delay_q[0]
           delay_q.append(cmd_angle)
           prev_meas = meas_angle

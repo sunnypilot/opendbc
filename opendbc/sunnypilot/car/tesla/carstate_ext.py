@@ -11,7 +11,7 @@ from opendbc.can import CANDefine
 from opendbc.can.parser import CANParser
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.tesla.values import DBC, CANBUS
-from opendbc.sunnypilot.car.tesla.values import TeslaFlagsSP
+from opendbc.sunnypilot.car.tesla.values import STEER_DISENGAGE_THRESHOLD, STEER_TORQUE_MAX_VALID, TeslaFlagsSP
 
 ButtonType = structs.CarState.ButtonEvent.Type
 
@@ -43,6 +43,10 @@ class CarStateExt:
       if finger_count is not None:
         ret.buttonEvents = [*create_button_events(self.active_touch_points, prev_active_touch_points,
                                                   {finger_count: ButtonType.lkas})]
+    if self.CP_SP.flags & TeslaFlagsSP.COOP_STEERING:
+      if STEER_DISENGAGE_THRESHOLD < abs(ret.steeringTorque) <= STEER_TORQUE_MAX_VALID:
+        ret.steeringDisengage = True
+
     cp_party = can_parsers[Bus.party]
 
     cp_ap_party = can_parsers[Bus.ap_party]
