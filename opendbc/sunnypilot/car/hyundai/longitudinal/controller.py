@@ -94,8 +94,8 @@ class LongitudinalController:
     floor_lower = near if self._lead_within(following) else free
     if self.stopping:
       return self.car_config.jerk_upper_floor, floor_lower
-    hist = self.accel_cmd_hist
-    rate = (self.accel_cmd - hist[0]) / (DT * len(hist)) if hist else 0.0
+    history = self.accel_cmd_hist
+    rate = (self.accel_cmd - history[0]) / (DT * len(history)) if history else 0.0
     # the request's own rate only while releasing braking or launching
     if self.accel_last >= ESC_TRACK_BELOW and velocity >= ESC_TRACK_LAUNCH_V:
       rate = 0.0
@@ -106,8 +106,8 @@ class LongitudinalController:
     return min(upper, upper_cap), min(lower, lower_cap)
 
   def _calculate_stepped_jerk(self, velocity: float, long_control_state: LongCtrlState) -> tuple[float, float]:
-    up_acc, lo_acc, up_brk, lo_brk = self.car_config.stepped_jerk
-    upper, lower = (up_acc, lo_acc) if self.accel_last > 0.0 else (up_brk, lo_brk)
+    upper_accelerating, lower_accelerating, upper_braking, lower_braking = self.car_config.stepped_jerk
+    upper, lower = (upper_accelerating, lower_accelerating) if self.accel_last > 0.0 else (upper_braking, lower_braking)
     upper_cap, lower_cap = self._jerk_caps(velocity, long_control_state)
     return min(upper, upper_cap), min(lower, lower_cap)
 
@@ -117,13 +117,12 @@ class LongitudinalController:
       self.jerk_lower = 5.0
     elif not CC.longActive:
       self.jerk_upper = self.jerk_lower = 0.0
+    elif self.scc14 == SCC14Family.RATE:
+      self.jerk_upper, self.jerk_lower = self._calculate_esc_jerk(CS.out.vEgo, long_control_state)
+    elif self.scc14 == SCC14Family.STEPPED:
+      self.jerk_upper, self.jerk_lower = self._calculate_stepped_jerk(CS.out.vEgo, long_control_state)
     else:
-      if self.scc14 == SCC14Family.RATE:
-        self.jerk_upper, self.jerk_lower = self._calculate_esc_jerk(CS.out.vEgo, long_control_state)
-      elif self.scc14 == SCC14Family.STEPPED:
-        self.jerk_upper, self.jerk_lower = self._calculate_stepped_jerk(CS.out.vEgo, long_control_state)
-      else:
-        self.jerk_upper, self.jerk_lower = self.car_config.scc14_jerk
+      self.jerk_upper, self.jerk_lower = self.car_config.scc14_jerk
 
   def calculate_accel(self, CC: structs.CarControl) -> None:
     if not self.enabled:

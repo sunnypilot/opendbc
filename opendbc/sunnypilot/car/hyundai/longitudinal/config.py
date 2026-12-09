@@ -31,14 +31,6 @@ class CarTuningConfig:
   stop_dec_cmd_act: bool = False  # SCC12 CF_VSM_DecCmdAct while stopping
 
 
-# Default configurations for different car types
-TUNING_CONFIGS = {
-  "CANFD": CarTuningConfig(),
-  "EV": CarTuningConfig(),
-  "HYBRID": CarTuningConfig(),
-  "DEFAULT": CarTuningConfig(),
-}
-
 # what each car's own radar sends on stock cruise
 CAR_SPECIFIC_CONFIGS: dict[str, CarTuningConfig] = {
   CAR.HYUNDAI_SONATA: CarTuningConfig(jerk_upper_floor=0.5),
