@@ -111,6 +111,15 @@ class LongitudinalController:
     upper_cap, lower_cap = self._jerk_caps(velocity, long_control_state)
     return min(upper, upper_cap), min(lower, lower_cap)
 
+  # the stock levels alone fall further behind a request than the radar does, which raises its own limit to catch up
+  def _catch_up_jerk(self, upper: float, lower: float, velocity: float, long_control_state: LongCtrlState) -> tuple[float, float]:
+    gap = self.accel_cmd - self.accel_last
+    upper_cap, lower_cap = self._jerk_caps(velocity, long_control_state)
+    lower = max(lower, min(-gap / ESC_CLOSE_T_LOWER, lower_cap))
+    if self.accel_last < 0.0:
+      upper = max(upper, min(gap / ESC_CLOSE_T_UPPER, upper_cap))
+    return upper, lower
+
   def calculate_jerk(self, CC: structs.CarControl, CS, long_control_state: LongCtrlState) -> None:
     if not self.enabled:
       self.jerk_upper = 3.0 if long_control_state == LongCtrlState.pid else 1.0
@@ -120,7 +129,10 @@ class LongitudinalController:
     elif self.scc14 == SCC14Family.RATE:
       self.jerk_upper, self.jerk_lower = self._calculate_esc_jerk(CS.out.vEgo, long_control_state)
     elif self.scc14 == SCC14Family.STEPPED:
-      self.jerk_upper, self.jerk_lower = self._calculate_stepped_jerk(CS.out.vEgo, long_control_state)
+      levels = self._calculate_stepped_jerk(CS.out.vEgo, long_control_state)
+      self.jerk_upper, self.jerk_lower = self._catch_up_jerk(*levels, CS.out.vEgo, long_control_state)
+    elif self.scc14 == SCC14Family.FIXED:
+      self.jerk_upper, self.jerk_lower = self._catch_up_jerk(*self.car_config.scc14_jerk, CS.out.vEgo, long_control_state)
     else:
       self.jerk_upper, self.jerk_lower = self.car_config.scc14_jerk
 

@@ -188,10 +188,10 @@ class TestSCC14Families(ControllerTest):
 
   def test_fixed(self):
     self.drive("HYUNDAI_CUSTIN_1ST_GEN")
-    t = self.step(-2.0)
+    t = self.step(-0.2)
     self.assertEqual((t.jerk_upper, t.jerk_lower, t.comfort_band_upper, t.comfort_band_lower), (1.0, 0.5, 0.0, 0.0))
     self.assertAlmostEqual(t.actual_accel, -0.5 * ctl.DT)
-    self.assertAlmostEqual(self.step(1.0).actual_accel, -0.5 * ctl.DT + 1.0 * ctl.DT)
+    self.assertAlmostEqual(self.step(0.5).actual_accel, -0.5 * ctl.DT + 1.0 * ctl.DT)
     self.assertTrue(t.send_scc14)
 
   def test_zeros(self):
@@ -227,6 +227,15 @@ class TestSCC14Families(ControllerTest):
     t = self.step(-1.0)
     self.assertEqual((t.jerk_upper, t.jerk_lower), (1.2, 1.1))
     self.assertAlmostEqual(t.actual_accel, -0.5 - 1.1 * ctl.DT)
+
+  def test_catches_up(self):
+    for car in ("KIA_EV6", "HYUNDAI_CUSTIN_1ST_GEN"):
+      self.drive(car)
+      self.controller.accel_last = self.controller.actual_accel = -0.5
+      self.assertAlmostEqual(self.step(-1.5).jerk_lower, 1.0 / ctl.ESC_CLOSE_T_LOWER)
+      self.assertAlmostEqual(self.step(-4.0).jerk_lower, 5.0 - 2.5 * (15.0 - 5.0) / 15.0)
+      self.controller.accel_last = self.controller.actual_accel = -2.0
+      self.assertAlmostEqual(self.step(-0.2).jerk_upper, 1.8 / ctl.ESC_CLOSE_T_UPPER)
 
   def test_packed(self):
     packer = CANPacker(DBC[CAR.KIA_NIRO_EV]['pt'])
