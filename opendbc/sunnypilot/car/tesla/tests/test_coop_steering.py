@@ -118,7 +118,7 @@ class TestTeslaCoopSteering(unittest.TestCase):
     self.assertGreater(steady_angles[20.0], steady_angles[30.0])
 
   def test_centering_return_is_monotonic_without_overshoot(self):
-    for v_ego in (5.0, 15.0, 30.0):
+    for v_ego in (0.0, 5.0, 15.0, 30.0):
       ctrl = CoopSteeringCarController()
       self._warm_up(ctrl, self.CP_SP_ON, v_ego=v_ego)
 
@@ -132,7 +132,7 @@ class TestTeslaCoopSteering(unittest.TestCase):
       # Release and ensure smooth monotonic exponential return to 0 without sign reversal
       cs_rel = make_cs(v_ego=v_ego, steering_torque=0.0)
       prev = peak_angle
-      for _ in range(400):
+      for _ in range(700):
         angle = ctrl.update_coop_steering(0.0, True, self.CP_SP_ON, cs_rel, self.VM)
         self.assertLessEqual(angle, prev + 1e-9)
         self.assertGreaterEqual(angle, 0.0)
@@ -173,6 +173,22 @@ class TestTeslaCoopSteering(unittest.TestCase):
     angle2 = ctrl.update_coop_steering(30.0, True, self.CP_SP_ON, cs, self.VM)
     self.assertAlmostEqual(angle2, 3 * expected_first_step, places=5)
 
+  def test_engage_ramp_limits_nonzero_driver_torque(self):
+    ctrl = CoopSteeringCarController()
+    cs_idle = make_cs(v_ego=5.0, steering_angle=0.0, steering_torque=0.0)
+    ctrl.update_coop_steering(0.0, False, self.CP_SP_ON, cs_idle, self.VM)
+
+    cs_torque = make_cs(v_ego=5.0, steering_angle=0.0, steering_torque=1.5)
+    expected_first_step = STEER_RESUME_RATE_LIMIT_RAMP_RATE * DT_LAT_CTRL**2
+    angle1 = ctrl.update_coop_steering(0.0, True, self.CP_SP_ON, cs_torque, self.VM)
+    self.assertAlmostEqual(angle1, expected_first_step, places=5)
+    # Anti-windup must unwind coop_angle_override to match the ramped output
+    self.assertAlmostEqual(ctrl.coop_angle_override, angle1, places=5)
+
+    angle2 = ctrl.update_coop_steering(0.0, True, self.CP_SP_ON, cs_torque, self.VM)
+    self.assertAlmostEqual(angle2, 3 * expected_first_step, places=5)
+    self.assertAlmostEqual(ctrl.coop_angle_override, angle2, places=5)
+
   def test_invalid_and_sna_torque_ignored(self):
     ctrl = CoopSteeringCarController()
     self._warm_up(ctrl, self.CP_SP_ON, v_ego=15.0)
@@ -193,7 +209,14 @@ class TestTeslaCoopSteering(unittest.TestCase):
     CC = CC_builder.as_reader()
     CC_SP = structs.CarControlSP()
 
+    # Odd (non-transmit) frame below 40 deg/s must NOT latch coop_lat_active before an even frame above 40 deg/s
+    cc_inst.frame = 1
+    cs_low_rate = FakeCarStateWrapper(out=make_cs(v_ego=10.0, steering_rate=10.0))
+    cc_inst.update(CC, CC_SP, cs_low_rate, 0)
+    self.assertFalse(cc_inst.coop_lat_active)
+
     # High steering rate on entry must block initial engagement
+    cc_inst.frame = 2
     cs_high_rate = FakeCarStateWrapper(out=make_cs(v_ego=10.0, steering_rate=50.0))
     _, can_sends = cc_inst.update(CC, CC_SP, cs_high_rate, 0)
     parser.update([(0, [(addr, dat, bus) for addr, dat, bus in can_sends])])

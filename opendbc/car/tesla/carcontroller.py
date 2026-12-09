@@ -34,9 +34,9 @@ class CarController(CarControllerBase, CoopSteeringCarController):
     # Tesla EPS enforces disabling steering on heavy lateral override force.
     # When enabling in a tight curve, we wait until user reduces steering force to start steering.
     # Canceling is done on rising edge and is handled generically with CC.cruiseControl.cancel
-    lat_active = CoopSteeringCarController.get_lat_active(self, CC.latActive, CS, self.CP_SP)
-
     if self.frame % 2 == 0:
+      lat_active = CoopSteeringCarController.get_lat_active(self, CC.latActive, CS, self.CP_SP)
+
       # Angular rate limit based on speed
       self.apply_angle_last = apply_steer_angle_limits_vm(actuators.steeringAngleDeg, self.apply_angle_last, CS.out.vEgoRaw, CS.out.steeringAngleDeg,
                                                           lat_active, CarControllerParams, self.VM)

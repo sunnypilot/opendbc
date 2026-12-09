@@ -116,7 +116,7 @@ class CoopSteeringCarController:
     target_error = angle_override_target - self.coop_angle_override
 
     # Holding torque for centering and driving steering override rate determination
-    if abs(v_ego) > 0.1 and torque_to_angle > 1e-6:
+    if torque_to_angle > 1e-6:
       holding_torque = self.coop_angle_override / torque_to_angle
     else:
       holding_torque = 0.0
@@ -156,16 +156,9 @@ class CoopSteeringCarController:
 
   def update_coop_steering(self, apply_angle: float, lat_active: bool, CP_SP: structs.CarParamsSP,
                            CS: structs.CarState, VM: VehicleModel) -> float:
-    if not (CP_SP.flags & TeslaFlagsSP.COOP_STEERING.value):
+    if not (CP_SP.flags & TeslaFlagsSP.COOP_STEERING.value) or not lat_active:
       self.coop_resume_rate_limiter_delta.reset(0.0)
       self.coop_resume_rate_limiter.reset(apply_angle)
-      self.reset_override_state(apply_angle)
-      return apply_angle
-
-    # Avoid sudden rotation on engagement
-    apply_angle = self.resume_steer_desired_rate_limit(lat_active, apply_angle)
-
-    if not lat_active:
       self.reset_override_state(apply_angle)
       return apply_angle
 
@@ -173,9 +166,12 @@ class CoopSteeringCarController:
     self.coop_apply_angle_last = apply_angle
     apply_angle += self.update_override_angle(apply_angle_delta, CS.steeringTorque, CS.vEgo, VM)
 
+    # Avoid sudden rotation on engagement (applied to combined command)
+    apply_angle_ramped = self.resume_steer_desired_rate_limit(lat_active, apply_angle)
+
     # Final rate limit matching panda safety
     self.coop_apply_angle_sat_last = apply_steer_angle_limits_vm(
-      apply_angle, self.coop_apply_angle_sat_last, CS.vEgoRaw,
+      apply_angle_ramped, self.coop_apply_angle_sat_last, CS.vEgoRaw,
       CS.steeringAngleDeg, lat_active, CarControllerParams, VM,
     )
     sat_error = apply_angle - self.coop_apply_angle_sat_last
