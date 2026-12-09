@@ -748,6 +748,13 @@ class CAR(Platforms):
     ],
     CarSpecs(wheelbase=2.81, steerRatio=13.72),
   )
+  HYUNDAI_SANTA_FE_5TH_GEN = HyundaiCanFDPlatformConfig(
+    [
+      HyundaiCarDocs("Hyundai Santa Fe (with HDA II & LFA2) 2024-25", "Highway Driving Assist II & Lane Follow Assist 2",
+                     car_parts=CarParts.common([CarHarness.hyundai_p])),
+    ],
+    HYUNDAI_SANTA_FE_HEV_5TH_GEN.specs,
+  )
   HYUNDAI_IONIQ_5_PE = HyundaiCanFDPlatformConfig(
     [
       HyundaiCarDocs("Hyundai Ioniq 5 PE (with HDA II & LFA2) 2025-27", "Highway Driving Assist II & Lane Follow Assist 2",
