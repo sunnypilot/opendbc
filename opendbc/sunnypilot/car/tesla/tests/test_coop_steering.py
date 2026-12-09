@@ -24,7 +24,7 @@ from opendbc.sunnypilot.car.tesla.coop_steering import (
   STEER_RESUME_RATE_LIMIT_RAMP_RATE,
   CoopSteeringCarController,
 )
-from opendbc.sunnypilot.car.tesla.values import STEER_DISENGAGE_THRESHOLD, TeslaFlagsSP, TeslaSafetyFlagsSP
+from opendbc.sunnypilot.car.tesla.values import STEER_DISENGAGE_THRESHOLD, TeslaFlagsSP
 
 
 @dataclass
@@ -224,7 +224,7 @@ class TestTeslaCoopSteering(unittest.TestCase):
 
     for v_ego in (2.0, 5.0, 10.0, 15.0, 30.0):
       with self.subTest(v_ego=v_ego):
-        safety.set_current_safety_param_sp(TeslaSafetyFlagsSP.COOP_STEERING)
+        safety.set_current_safety_param_sp(0)
         safety.set_safety_hooks(structs.CarParams.SafetyModel.tesla, 0)
         safety.init_tests()
 

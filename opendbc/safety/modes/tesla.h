@@ -109,25 +109,16 @@ static void tesla_latch_rising_edge(bool now, bool *prev, bool *latched, bool en
 static void tesla_rx_hook(const CANPacket_t *msg) {
   // Steering angle: (0.1 * val) - 819.2 in deg.
   if (msg_matches(msg, 0x370U, 0U)) {
-    const int TESLA_STEERING_DISENGAGE_TORQUE = 500;  // cNm
-    const uint32_t TESLA_TORQUE_RAW_MAX_VALID = 4093U;  // raw 4094/4095 are UNDEFINABLE_DATA/SNA
-
     // Store it 1/10 deg to match steering request
     const int angle_meas_new = from_offset(GET_BYTES_BE(msg, 4, 2) & 0x3FFFU, 8192);
     update_sample(&safety.angle_meas, angle_meas_new);
 
     const uint8_t hands_on_level = msg->data[4] >> 6;  // EPAS3S_handsOnLevel
-    const uint32_t torsion_bar_torque_raw = GET_BYTES_BE(msg, 2, 2) & 0x0FFFU;
-    const int torsion_bar_torque = from_offset(torsion_bar_torque_raw, 2050);  // EPAS3S_torsionBarTorque in 0.01 Nm
     const uint8_t eac_status = msg->data[6] >> 5;  // EPAS3S_eacStatus
     const uint8_t eac_error_code = msg->data[2] >> 4;  // EPAS3S_eacErrorCode
 
-    const bool high_torque_disengage = safety_setup.tesla_coop_steering &&
-                                       (torsion_bar_torque_raw <= TESLA_TORQUE_RAW_MAX_VALID) &&
-                                       safety_max_limit_check(torsion_bar_torque, TESLA_STEERING_DISENGAGE_TORQUE, -TESLA_STEERING_DISENGAGE_TORQUE);
-
-    // Disengage on normal user override, high instantaneous torque (coop steering), or high angle rate fault from fast override
-    safety.steering_disengage = (hands_on_level >= 3U) || high_torque_disengage || ((eac_status == 0U) && (eac_error_code == 9U));
+    // Disengage on normal user override, or if high angle rate fault from user overriding extremely quickly
+    safety.steering_disengage = (hands_on_level >= 3U) || ((eac_status == 0U) && (eac_error_code == 9U));
   }
 
   if (msg_matches(msg, 0x3DFU, 1U)) {
@@ -354,10 +345,8 @@ static safety_config tesla_init(uint16_t param) {
   const uint16_t TESLA_PARAM_SP_MADS_SCREEN_BUTTON_3_FINGER = 2;
   const uint16_t TESLA_PARAM_SP_MADS_SCREEN_BUTTON_4_FINGER = 4;
   const uint16_t TESLA_PARAM_SP_MADS_SCREEN_BUTTON_5_FINGER = 8;
-  const uint16_t TESLA_PARAM_SP_COOP_STEERING = 16;
 
   bool tesla_has_vehicle_bus = GET_FLAG(safety_setup.current_safety_param_sp, TESLA_PARAM_SP_VEHICLE_BUS);
-  safety_setup.tesla_coop_steering = GET_FLAG(safety_setup.current_safety_param_sp, TESLA_PARAM_SP_COOP_STEERING);
 
   if (GET_FLAG(safety_setup.current_safety_param_sp, TESLA_PARAM_SP_MADS_SCREEN_BUTTON_3_FINGER)) {
     safety_setup.tesla_mads_screen_button_fingers = 3U;

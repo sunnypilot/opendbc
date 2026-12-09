@@ -27,7 +27,6 @@ class TeslaSafetyFlagsSP:
   MADS_SCREEN_BUTTON_3_FINGER = 2
   MADS_SCREEN_BUTTON_4_FINGER = 4
   MADS_SCREEN_BUTTON_5_FINGER = 8
-  COOP_STEERING = 16
 
 
 # Instantaneous torsion-bar torque threshold for cooperative steering disengagement

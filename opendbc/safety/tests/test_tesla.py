@@ -13,7 +13,7 @@ import opendbc.safety.tests.common as common
 from opendbc.safety.tests.libsafety import libsafety_py
 from opendbc.safety.tests.common import CANPackerSafety, away_round, round_speed, speeds_within_delta
 
-from opendbc.sunnypilot.car.tesla.values import STEER_DISENGAGE_THRESHOLD, TeslaSafetyFlagsSP
+from opendbc.sunnypilot.car.tesla.values import TeslaSafetyFlagsSP
 
 MSG_DAS_steeringControl = 0x488
 MSG_APS_eacMonitor = 0x27d
@@ -77,10 +77,8 @@ class TestTeslaSafetyBase(common.CarSafetyTest, common.AngleSteeringSafetyTest, 
       self.__class__.cnt_angle_cmd += 1
     return self.packer.make_can_msg_safety("DAS_steeringControl", bus, values)
 
-  def _angle_meas_msg(self, angle: float, hands_on_level: int = 0, eac_status: int = 1, eac_error_code: int = 0,
-                      torsion_bar_torque: float = 0.0):
+  def _angle_meas_msg(self, angle: float, hands_on_level: int = 0, eac_status: int = 1, eac_error_code: int = 0):
     values = {"EPAS3S_internalSAS": angle, "EPAS3S_handsOnLevel": hands_on_level,
-              "EPAS3S_torsionBarTorque": torsion_bar_torque,
               "EPAS3S_eacStatus": eac_status, "EPAS3S_eacErrorCode": eac_error_code}
     return self.packer.make_can_msg_safety("EPAS3S_sysStatus", 0, values)
 
@@ -174,38 +172,6 @@ class TestTeslaSafetyBase(common.CarSafetyTest, common.AngleSteeringSafetyTest, 
           self.assertTrue(self._rx(self._angle_meas_msg(0, hands_on_level=0, eac_status=1, eac_error_code=0)))
           self.assertNotEqual(should_disengage, self.safety.get_controls_allowed())
           self.assertFalse(self.safety.get_steering_disengage_prev())
-
-  def test_steering_wheel_torque_disengage(self):
-    # Without COOP_STEERING safety param, high torsion-bar torque does not trigger instantaneous disengage
-    for torsion_bar_torque in (-STEER_DISENGAGE_THRESHOLD - 0.01, STEER_DISENGAGE_THRESHOLD + 0.01):
-      self.safety.set_controls_allowed(True)
-      self.assertTrue(self._rx(self._angle_meas_msg(0, torsion_bar_torque=torsion_bar_torque)))
-      self.assertTrue(self.safety.get_controls_allowed())
-      self.assertFalse(self.safety.get_steering_disengage_prev())
-
-    # With COOP_STEERING safety param, disengage above threshold while ignoring UNDEFINABLE_DATA/SNA (raw 4094/4095)
-    self.safety.set_current_safety_param_sp(TeslaSafetyFlagsSP.COOP_STEERING)
-    self.safety.set_safety_hooks(CarParams.SafetyModel.tesla, self.SAFETY_PARAM)
-    self.safety.init_tests()
-
-    for torsion_bar_torque, should_disengage in (
-      (-STEER_DISENGAGE_THRESHOLD - 0.01, True),
-      (-STEER_DISENGAGE_THRESHOLD, False),
-      (STEER_DISENGAGE_THRESHOLD, False),
-      (STEER_DISENGAGE_THRESHOLD + 0.01, True),
-      (20.44, False),  # raw 4094: UNDEFINABLE_DATA
-      (20.45, False),  # raw 4095: SNA
-    ):
-      self.safety.set_controls_allowed(True)
-
-      self.assertTrue(self._rx(self._angle_meas_msg(0, torsion_bar_torque=torsion_bar_torque)))
-      self.assertNotEqual(should_disengage, self.safety.get_controls_allowed())
-      self.assertEqual(should_disengage, self.safety.get_steering_disengage_prev())
-
-      # Should not recover
-      self.assertTrue(self._rx(self._angle_meas_msg(0)))
-      self.assertNotEqual(should_disengage, self.safety.get_controls_allowed())
-      self.assertFalse(self.safety.get_steering_disengage_prev())
 
   def test_cruise_states(self):
     for state in range(8):
