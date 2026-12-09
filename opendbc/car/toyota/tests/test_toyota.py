@@ -174,13 +174,14 @@ class TestToyotaLongitudinal(unittest.TestCase):
   earlier (as observed on non-SecOC TSS2) + offset"""
   def setUp(self):
     from opendbc.car.toyota.interface import CarInterface
-    self.CI = CarInterface(CarInterface.get_non_essential_params(CAR.TOYOTA_COROLLA_TSS2))
+    CP = CarInterface.get_non_essential_params(CAR.TOYOTA_COROLLA_TSS2)
+    self.CI = CarInterface(CP, CarInterface.get_non_essential_params_sp(CP, CAR.TOYOTA_COROLLA_TSS2))
     assert self.CI.CP.openpilotLongitudinalControl
     self.t = 0
     self.sent = [0.0, 0.0]  # commands the controller output, oldest first
 
   def step(self, accel, stopping, v, standstill, pitch=0.0, offset=-0.5, acc_braking=True, active=True, turbine=None):
-    from opendbc.car.structs import CarControl
+    from opendbc.car.structs import CarControl, CarControlSP
     CS = self.CI.CS
     CS.out.vEgo, CS.out.standstill = v, standstill
     CS.pcm_accel_net = self.sent[-2] + offset
@@ -192,7 +193,7 @@ class TestToyotaLongitudinal(unittest.TestCase):
     CC.actuators.longControlState = CarControl.Actuators.LongControlState.stopping if stopping else CarControl.Actuators.LongControlState.pid
     CC.orientationNED = [0.0, pitch, 0.0]
     for _ in range(3):  # ACC_CONTROL is computed every third frame
-      actuators, cans = self.CI.apply(CC.as_reader(), self.t)
+      actuators, cans = self.CI.apply(CC.as_reader(), CarControlSP(), self.t)
       self.t += 10_000_000
       for addr, dat, _ in cans:
         if addr == 0x343:  # ACC_CONTROL: RELEASE_STANDSTILL = 0 requests the PCM's standstill
@@ -305,7 +306,7 @@ class TestToyotaPCMModel(unittest.TestCase):
     self.cc = cc
     CP = CarInterface.get_non_essential_params(CAR.TOYOTA_COROLLA_TSS2)
     CP.carFw = [CarParams.CarFw(ecu=CarParams.Ecu.engine, fwVersion=cc.PCM_MODEL_FW[0], address=0x700)]
-    self.CI = CarInterface(CP)
+    self.CI = CarInterface(CP, CarInterface.get_non_essential_params_sp(CP, CAR.TOYOTA_COROLLA_TSS2))
     assert self.CI.CC.pcm_model
     self.t = 0
     self.sent = [0.0, 0.0]
@@ -315,7 +316,7 @@ class TestToyotaPCMModel(unittest.TestCase):
 
   def step(self, accel, v, integrator=0.0, a_ego=None, stopping=False, pitch=0.0, braking=False, neutral_force=0.0, turbine=None):
     """returns the PCM's force request over its mass after this step (what the powertrain acts on), and PERMIT_BRAKING"""
-    from opendbc.car.structs import CarControl
+    from opendbc.car.structs import CarControl, CarControlSP
     CS = self.CI.CS
     CS.out.vEgo, CS.out.standstill = v, v == 0.0
     CS.out.aEgo = accel if a_ego is None else a_ego
@@ -328,7 +329,7 @@ class TestToyotaPCMModel(unittest.TestCase):
     CC.actuators.longControlState = CarControl.Actuators.LongControlState.stopping if stopping else CarControl.Actuators.LongControlState.pid
     CC.orientationNED = [0.0, pitch, 0.0]
     for _ in range(3):
-      actuators, _ = self.CI.apply(CC.as_reader(), self.t)
+      actuators, _ = self.CI.apply(CC.as_reader(), CarControlSP(), self.t)
       self.t += 10_000_000
     self.sent.append(actuators.accel)
     return actuators.accel + integrator + self.ff(v), self.CI.CC.permit_braking
