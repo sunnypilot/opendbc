@@ -2167,6 +2167,16 @@
     ],
     "package": "Highway Driving Assist II"
   },
+  "Kia Carnival Hybrid (without HDA II) 2026": {
+    "platform": "KIA_CARNIVAL_4TH_GEN",
+    "make": "Kia",
+    "brand": "hyundai",
+    "model": "Carnival Hybrid (without HDA II)",
+    "year": [
+      "2026"
+    ],
+    "package": "Smart Cruise Control (SCC)"
+  },
   "Kia Ceed 2019-21": {
     "platform": "KIA_CEED",
     "make": "Kia",
