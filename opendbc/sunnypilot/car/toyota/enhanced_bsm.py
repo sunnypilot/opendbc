@@ -17,9 +17,9 @@ POLL_RESPONSE_SID = 0x61
 # A target at the zone edge alternates detection and clear replies; hold so the output does not flicker.
 BLINDSPOT_HOLD_FRAMES = 100  # CarState frames, 1 s
 
-# Drop the session below 6 m/s (it breaks the eagle-eye camera); re-enable above 7 m/s to avoid toggling.
-MIN_BSM_DEBUG_SPEED = 6  # m/s
-BSM_DEBUG_ENABLE_SPEED = 7  # m/s
+# Drop the session below 6 mph (it breaks the eagle-eye camera); re-enable above 7 mph to avoid toggling.
+MIN_BSM_DEBUG_SPEED = 2.7  # m/s, ~6 mph
+BSM_DEBUG_ENABLE_SPEED = 3.1  # m/s, ~7 mph
 E_BSM_RATE = 20  # frames between polls
 
 
