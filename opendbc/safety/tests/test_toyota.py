@@ -115,9 +115,9 @@ class TestToyotaSafetyBase(common.CarSafetyTest, common.LongitudinalAccelSafetyT
       self.assertEqual(should_tx and self.ECU_DISABLED and self.LONGITUDINAL, self._tx(tester_present))
 
   def test_enhanced_bsm(self):
-    addr_allowed = any(addr == 0x750 for addr, _ in self.TX_MSGS)
+    addr_allowed = not self.SAFETY_PARAM & (ToyotaSafetyFlags.STOCK_LONGITUDINAL | ToyotaSafetyFlags.SECOC)
     stock_long_bsm = bool(self.SAFETY_PARAM & ToyotaSafetyFlags.STOCK_LONGITUDINAL) and not self.SAFETY_PARAM & ToyotaSafetyFlags.SECOC
-    base_param_sp = self._safety_param_sp
+    base_param_sp = self._safety_param_sp & ~ToyotaSafetyFlagsSP.ENHANCED_BSM
 
     valid_msgs = [
       b"\x41\x02\x10\x60\x00\x00\x00\x00",  # enable left
@@ -154,7 +154,7 @@ class TestToyotaSafetyBase(common.CarSafetyTest, common.LongitudinalAccelSafetyT
           pkt = libsafety_py.make_CANPacket(0x750, 0, msg)
           self.assertFalse(self._tx(pkt), msg.hex())
     finally:
-      self.safety.set_current_safety_param_sp(base_param_sp)
+      self.safety.set_current_safety_param_sp(self._safety_param_sp)
       self.safety.set_safety_hooks(self.SAFETY_MODEL, self.SAFETY_PARAM)
       self.safety.init_tests()
 
@@ -439,6 +439,10 @@ class TestToyotaStockLongitudinalTorque(TestToyotaStockLongitudinalBase, TestToy
   def setUp(self):
     super().setUp()
     self.safety.set_current_safety_param_sp(self.SAFETY_PARAM_SP)
+class TestToyotaStockLongitudinalTorqueEnhancedBsm(TestToyotaStockLongitudinalTorque):
+
+  TX_MSGS = TOYOTA_COMMON_TX_MSGS + [[0x750, 0]]
+  SAFETY_PARAM_SP = ToyotaSafetyFlagsSP.ENHANCED_BSM
 class TestToyotaStockLongitudinalAngle(TestToyotaStockLongitudinalBase, TestToyotaSafetyAngle):
 
   @property
