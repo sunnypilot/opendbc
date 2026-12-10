@@ -10,6 +10,7 @@ class MadsSafetyTestBase(unittest.TestCase):
   safety: libsafety_py.LibSafety
   _rx: Callable[[libsafety_py.CANPacket], bool]
   _speed_msg: Callable[..., libsafety_py.CANPacket]
+  _speed_msg_2: Callable[..., libsafety_py.CANPacket]
   _user_brake_msg: Callable[..., libsafety_py.CANPacket]
   _tx: Callable[[libsafety_py.CANPacket], bool]
   _reset_safety_hooks: Callable[[], None]
@@ -737,6 +738,21 @@ class MadsSafetyTestBase(unittest.TestCase):
       self.safety.set_controls_allowed_lateral(controls_allowed_lateral)
       results.append(self._tx(msg))
     self.assertEqual([True, True, False], results)
+
+  def test_speed_mismatch_exits_controls_allowed_lateral(self):
+    """A speed mismatch ends lateral-only engagement, like controls_allowed"""
+    msg = self._lateral_steer_msg()
+    if msg is None or self._speed_msg_2(0) is None:
+      raise unittest.SkipTest("No second speed message for this safety mode")
+
+    self.safety.set_mads_params(True, False, False)
+    for speed_2, lateral_allowed in ((10, True), (13, False)):
+      with self.subTest(speed_2=speed_2):
+        self._rx(self._speed_msg(10))
+        self.safety.set_controls_allowed_lateral(True)
+        self._rx(self._speed_msg_2(speed_2))
+        self._tx(msg)  # curvature modes check the speeds on steering commands
+        self.assertEqual(lateral_allowed, self.safety.get_controls_allowed_lateral())
 
   def test_mads_inputs_ignored_on_other_bus(self):
     """The MADS button and main cruise state count only on the bus they are read from"""
