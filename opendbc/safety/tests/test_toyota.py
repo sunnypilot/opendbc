@@ -114,6 +114,50 @@ class TestToyotaSafetyBase(common.CarSafetyTest, common.LongitudinalAccelSafetyT
       tester_present = libsafety_py.make_CANPacket(0x750, 0, msg)
       self.assertEqual(should_tx and self.ECU_DISABLED and self.LONGITUDINAL, self._tx(tester_present))
 
+  def test_enhanced_bsm(self):
+    addr_allowed = not self.SAFETY_PARAM & (ToyotaSafetyFlags.STOCK_LONGITUDINAL | ToyotaSafetyFlags.SECOC)
+    stock_long_bsm = bool(self.SAFETY_PARAM & ToyotaSafetyFlags.STOCK_LONGITUDINAL) and not self.SAFETY_PARAM & ToyotaSafetyFlags.SECOC
+    base_param_sp = self._safety_param_sp & ~ToyotaSafetyFlagsSP.ENHANCED_BSM
+
+    valid_msgs = [
+      b"\x41\x02\x10\x60\x00\x00\x00\x00",  # enable left
+      b"\x41\x02\x10\x01\x00\x00\x00\x00",  # disable left
+      b"\x41\x02\x21\x69\x00\x00\x00\x00",  # poll left
+      b"\x42\x02\x10\x60\x00\x00\x00\x00",  # enable right
+      b"\x42\x02\x10\x01\x00\x00\x00\x00",  # disable right
+      b"\x42\x02\x21\x69\x00\x00\x00\x00",  # poll right
+    ]
+    invalid_msgs = [
+      b"\x41\x02\x10\x61\x00\x00\x00\x00",  # wrong subfunction
+      b"\x43\x02\x10\x60\x00\x00\x00\x00",  # wrong sub-address (not left/right)
+      b"\x41\x02\x10\x60\x01\x00\x00\x00",  # non-zero trailing bytes
+    ]
+
+    try:
+      for feature_on in (False, True):
+        self.safety.set_current_safety_param_sp(base_param_sp | (ToyotaSafetyFlagsSP.ENHANCED_BSM if feature_on else 0))
+        self.safety.set_safety_hooks(self.SAFETY_MODEL, self.SAFETY_PARAM)
+        self.safety.init_tests()
+
+        allowed = feature_on and (addr_allowed or stock_long_bsm)
+        for msg in valid_msgs:
+          pkt = libsafety_py.make_CANPacket(0x750, 0, msg)
+          self.assertEqual(allowed, self._tx(pkt), f"{msg.hex()} feature_on={feature_on}")
+
+        tester_present = libsafety_py.make_CANPacket(0x750, 0, b"\x0F\x02\x3E\x00\x00\x00\x00\x00")
+        self.assertEqual(addr_allowed, self._tx(tester_present), f"tester present feature_on={feature_on}")
+
+        if not allowed:
+          continue
+
+        for msg in invalid_msgs:
+          pkt = libsafety_py.make_CANPacket(0x750, 0, msg)
+          self.assertFalse(self._tx(pkt), msg.hex())
+    finally:
+      self.safety.set_current_safety_param_sp(self._safety_param_sp)
+      self.safety.set_safety_hooks(self.SAFETY_MODEL, self.SAFETY_PARAM)
+      self.safety.init_tests()
+
   def test_block_aeb(self):
     for controls_allowed in (True, False):
       for bad in (True, False):
@@ -395,6 +439,10 @@ class TestToyotaStockLongitudinalTorque(TestToyotaStockLongitudinalBase, TestToy
   def setUp(self):
     super().setUp()
     self.safety.set_current_safety_param_sp(self.SAFETY_PARAM_SP)
+class TestToyotaStockLongitudinalTorqueEnhancedBsm(TestToyotaStockLongitudinalTorque):
+
+  TX_MSGS = TOYOTA_COMMON_TX_MSGS + [[0x750, 0]]
+  SAFETY_PARAM_SP = ToyotaSafetyFlagsSP.ENHANCED_BSM
 class TestToyotaStockLongitudinalAngle(TestToyotaStockLongitudinalBase, TestToyotaSafetyAngle):
 
   @property
