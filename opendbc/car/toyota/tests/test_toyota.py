@@ -80,6 +80,7 @@ class TestToyotaInterfaces(unittest.TestCase):
               packer.make_can_msg("ACC_TARGET_2", 1, {"LONG_DIST": 40.0, "LAT_DIST": 0.3, "PRESENT": 1, **c}),
               packer.make_can_msg("ACC_TARGET_3", 1, {"TIMESTAMP": 60000 * (i + 1), **c})]
       rr = RI.update([(int((i + 1) * 6e7), msgs)])
+      assert rr is not None
       reports.append((rr.errors.radarUnavailableTemporary, len(rr.points)))
     assert reports == [(False, 1), (False, 1), (False, 1), (True, 0), (True, 0), (False, 1)]
 
