@@ -723,6 +723,10 @@ class CAR(Platforms):
     [HyundaiCarDocs("Kia K5 (without HDA II) 2025-26", car_parts=CarParts.common([CarHarness.hyundai_m]))],
     KIA_K5_2021.specs,
   )
+  KIA_K4_2025 = HyundaiCanFDPlatformConfig(
+    [HyundaiCarDocs("Kia K4 (without HDA II) 2025", car_parts=CarParts.common([CarHarness.hyundai_a]))],
+    CarSpecs(wheelbase=2.72, steerRatio=13.4),
+  )
 
 
 class Buttons:
