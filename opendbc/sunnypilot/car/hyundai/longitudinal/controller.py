@@ -8,6 +8,7 @@ See the LICENSE.md file in the root directory for more details.
 import numpy as np
 from collections import deque
 from dataclasses import dataclass
+from typing import Any
 
 from opendbc.car import structs, DT_CTRL
 from opendbc.car.hyundai.values import CarControllerParams, HyundaiFlags
@@ -53,6 +54,8 @@ class LongitudinalState:
 
 
 class LongitudinalController:
+  lead_one: Any = None
+
   def __init__(self, CP: structs.CarParams, CP_SP: structs.CarParamsSP) -> None:
     self.CP = CP
     self.CP_SP = CP_SP
@@ -85,8 +88,7 @@ class LongitudinalController:
     return upper, float(np.interp(velocity, ISO_JERK_LOWER_BP, ISO_JERK_LOWER_V))
 
   def _lead_within(self, distance: float = float('inf')) -> bool:
-    lead = getattr(self, 'lead_one', None)
-    return lead is not None and bool(lead.status) and lead.dRel < distance
+    return self.lead_one is not None and bool(self.lead_one.status) and self.lead_one.dRel < distance
 
   def _calculate_esc_jerk(self, velocity: float, long_control_state: LongCtrlState) -> tuple[float, float]:
     following = ESC_LEAD_GAP_A + ESC_LEAD_GAP_T * self.lead_distance_bars * velocity
