@@ -33,6 +33,7 @@ class CarState(CarStateBase, CarStateExt):
     self.eps_torque_scale = EPS_SCALE[CP.carFingerprint] / 100.
     self.cluster_speed_hyst_gap = CV.KPH_TO_MS / 2.
     self.cluster_min_speed = CV.KPH_TO_MS / 2.
+    self.pcs_fcw_cnt = 0
 
     if CP.flags & ToyotaFlags.SECOC.value:
       self.shifter_values = can_define.dv["GEAR_PACKET_HYBRID"]["GEAR"]
@@ -156,6 +157,17 @@ class CarState(CarStateBase, CarStateExt):
         self.acc_type = cp_acc.vl["ACC_CONTROL"]["ACC_TYPE"]
       ret.stockFcw = bool(cp_acc.vl["PCS_HUD"]["FCW"])
 
+    # radar-ACC cars with the radar disabled: read its PCS alarm on bus 1 since 0x411 is silenced
+    if self.CP.flags & ToyotaFlags.RADAR_ACC and self.CP.flags & ToyotaFlags.DISABLE_RADAR.value:
+      cp_radar = can_parsers[Bus.radar]
+      # PCS_STATE comes at 10 Hz and is not required, so a held alarm expires 0.5 s (50 updates) after the message stops
+      if cp_radar.vl_all["PCS_STATE"]["PCS_ALARM"]:
+        pcs = cp_radar.vl["PCS_STATE"]
+        self.pcs_fcw_cnt = 50 if (pcs["PCS_ALARM"] and pcs["POWER_UP"] == 0) else 0
+      else:
+        self.pcs_fcw_cnt = max(self.pcs_fcw_cnt - 1, 0)
+      ret.stockFcw = self.pcs_fcw_cnt > 0
+
     # some TSS2 cars have low speed lockout permanently set, so ignore on those cars
     # these cars are identified by an ACC_TYPE value of 2.
     # TODO: it is possible to avoid the lockout and gain stop and go if you
@@ -224,7 +236,11 @@ class CarState(CarStateBase, CarStateExt):
       ("RSA2", 0),
     ]
 
-    return {
+    parsers = {
       Bus.pt: CANParser(DBC[CP.carFingerprint][Bus.pt], pt_messages, 0),
       Bus.cam: CANParser(DBC[CP.carFingerprint][Bus.pt], [] + cam_messages, 2),
     }
+    if CP.flags & ToyotaFlags.RADAR_ACC and CP.flags & ToyotaFlags.DISABLE_RADAR.value:
+      # not required (nan), so a quiet radar bus never makes CAN invalid
+      parsers[Bus.radar] = CANParser(DBC[CP.carFingerprint][Bus.radar], [("PCS_STATE", float('nan'))], 1)
+    return parsers
