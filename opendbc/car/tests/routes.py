@@ -409,5 +409,6 @@ routes = [
   CarTestRoute("415d7fc6ef23a1a0/00000000--a4bc2d5b94", HYUNDAI.KIA_SORENTO_2024, segment=15),  # 2024, ccNC, LKA steering
   CarTestRoute("e2b8af08229071ce/00000247--1642b67095", HYUNDAI.KIA_K5_2025, segment=5),  # 2025, ccNC, LFA steering
   CarTestRoute("e2b8af08229071ce/00000248--40549ac74e", HYUNDAI.KIA_K5_2025, segment=18),  # 2025, ccNC, LFA steering, openpilot longitudinal
+  CarTestRoute("dd919736d2352c19/000001e8--9bbd22eeec", HYUNDAI.KIA_K4_2025, segment=7),  # 2025, ccNC, LFA steering
   CarTestRoute("8bae07514ce06ad4/00000008--9f43d90441", CHRYSLER.RAM_HD_5TH_GEN),  # 2024 Ram HD with alt cruise buttons
 ]
