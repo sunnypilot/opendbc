@@ -126,7 +126,7 @@ def create_lfahda_cluster(packer, CAN, enabled, lfa_icon):
 
 
 def create_acc_control(packer, CAN, enabled, accel_last, accel, stopping, gas_override, set_speed, hud_control,
-                       lead_data: LeadData, main_cruise_enabled, tuning):
+                       lead_data: LeadData, main_cruise_enabled, tuning, camera_scc=False):
   jerk = 5
   jn = jerk / 50
   if not enabled or gas_override:
@@ -154,6 +154,11 @@ def create_acc_control(packer, CAN, enabled, accel_last, accel, stopping, gas_ov
     "SET_ME_TMP_64": 0x64,
     "DISTANCE_SETTING": hud_control.leadDistanceBars,
   }
+
+  # the camera's own SCC_CONTROL sets these; its ADRV_0x160 is forwarded on camera SCC
+  if camera_scc:
+    values["NEW_SIGNAL_15"] = 204.6
+    values["ZEROS_6"] = 0x100
 
   return packer.make_can_msg("SCC_CONTROL", CAN.ECAN, values)
 
