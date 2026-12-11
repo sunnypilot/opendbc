@@ -83,9 +83,13 @@ def create_ccnc_0x161(packer, CAN, frame, msg_161, enabled, lat_active, paused, 
                       hud_control, set_speed, v_ego, lead_visible, show_distance_bars, interceptor=False, path_curvature=0.0):
   values = {k: v for k, v in msg_161.items() if k != "COUNTER"}
 
+  long_active = enabled and not gas_override
+  hdp_active = long_active and long_enabled and main_cruise_enabled
+  hdp_lat = hdp_active and lat_active
+
   values.update({
     "LKA_ICON": 4 if lat_active else 3,
-    "LFA_ICON": 2 if lat_active else 1 if paused else 0,
+    "LFA_ICON": 5 if hdp_lat else 2 if lat_active else 1 if paused else 0,
     "LANELINE_LEFT": 6 if lat_active else 0,
     "LANELINE_RIGHT": 6 if lat_active else 0,
     "CENTERLINE": 1 if lat_active else 0,
@@ -108,7 +112,6 @@ def create_ccnc_0x161(packer, CAN, frame, msg_161, enabled, lat_active, paused, 
     if interceptor:
       drop_adas_drv_cruise_alerts(values)
     override_blink = gas_override and frame % OVERRIDE_BLINK_FRAMES < OVERRIDE_BLINK_ON_FRAMES
-    long_active = enabled and not gas_override
     hud_state = 2 if long_active else (3 if override_blink else 0) if enabled else 1 if main_cruise_enabled else 0
     spacing_state = 1 if long_active or (enabled and override_blink) else 0
 
@@ -120,14 +123,16 @@ def create_ccnc_0x161(packer, CAN, frame, msg_161, enabled, lat_active, paused, 
       values["ALERTS_3"] = 6 + hud_control.leadDistanceBars
 
     values.update({
-      "SETSPEED": hud_state,
-      "SETSPEED_HUD": hud_state,
+      "SETSPEED": 6 if hdp_active else hud_state,
+      "SETSPEED_HUD": 5 if hdp_active else hud_state,
       "SETSPEED_SPEED": set_speed if main_cruise_enabled else 255,
       "DISTANCE": hud_control.leadDistanceBars if enabled else 4 if main_cruise_enabled else 0,
-      "DISTANCE_SPACING": spacing_state,
+      # sunnypilot exposes three distance bars, so every HDP gap uses cyan
+      "DISTANCE_SPACING": 5 if hdp_active else spacing_state,
       "DISTANCE_LEAD": (2 if long_active else 1 if main_cruise_enabled else 0) if lead_visible else 0,
-      "DISTANCE_CAR": 2 if enabled else 1 if main_cruise_enabled else 0,
-      "HDA_ICON": hud_state,
+      "DISTANCE_CAR": 3 if hdp_active else 2 if enabled else 1 if main_cruise_enabled else 0,
+      "HDA_ICON": 5 if hdp_active else hud_state,
+      "CAR_CIRCLE": 2 if hdp_active else 1 if enabled else 0,
       "SLA_ICON": 0,
       "NAV_ICON": 0,
       "TARGET": spacing_state,
