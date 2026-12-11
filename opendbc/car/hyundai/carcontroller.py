@@ -78,7 +78,7 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
 
   def update(self, CC, CC_SP, CS, now_nanos):
     EsccCarController.update_escc(self, CS)
-    LeadDataCarController.update_lead_data(self, CC_SP, CS.out.vEgo)
+    LeadDataCarController.update_lead_data(self, CC_SP, CS.out.vEgo, CC)
     MadsCarController.update_mads(self, self.CP, CC, CC_SP, self.frame)
     if self.frame % 5 == 0:
       LongitudinalController.update_longitudinal(self, CC, CS)

@@ -31,15 +31,19 @@ def desired_follow_distance(v_ego: float, lead_distance_bars: int) -> float:
   return min(LEAD_DISTANCE_MAX, T_FOLLOW.get(lead_distance_bars, 1.45) * v_ego + STOP_DISTANCE)
 
 
-def camera_scc_hud(enabled: bool, gas_override: bool, main_cruise_enabled: bool, accel: float, v_ego: float,
+def is_following_lead(accel: float, v_ego: float, set_speed: float, lead_distance_bars: int, lead_distance: float,
+                      lead_rel_speed: float) -> bool:
+  return accel < 0 or lead_distance < OBJ_STA_FOLLOW_GAP * desired_follow_distance(v_ego, lead_distance_bars) or \
+         lead_rel_speed < OBJ_STA_CLOSING or set_speed - v_ego > OBJ_STA_BELOW_SET
+
+
+def camera_scc_hud(enabled: bool, gas_override: bool, main_cruise_enabled: bool, v_ego: float,
                    hud_control, lead_data: "LeadData") -> dict[str, float]:
   target_distance = desired_follow_distance(v_ego, hud_control.leadDistanceBars) if enabled else LEAD_DISTANCE_MAX
   if not lead_data.lead_visible:
     obj_sta = 0
   elif enabled and not gas_override:
-    following = accel < 0 or lead_data.lead_distance < OBJ_STA_FOLLOW_GAP * target_distance or \
-                lead_data.lead_rel_speed < OBJ_STA_CLOSING or hud_control.setSpeed - v_ego > OBJ_STA_BELOW_SET
-    obj_sta = 2 if following else 1
+    obj_sta = 2 if lead_data.lead_following else 1
   else:
     obj_sta = 1 if enabled or main_cruise_enabled else 0
 
@@ -53,11 +57,12 @@ def camera_scc_hud(enabled: bool, gas_override: bool, main_cruise_enabled: bool,
 
 
 class LeadData(ABC):
-  def __init__(self, object_gap: int, lead_distance: float, lead_rel_speed: float, lead_visible: bool):
+  def __init__(self, object_gap: int, lead_distance: float, lead_rel_speed: float, lead_visible: bool, lead_following: bool = False):
     self.object_gap = object_gap
     self.lead_distance = lead_distance
     self.lead_rel_speed = lead_rel_speed
     self.lead_visible = lead_visible
+    self.lead_following = lead_following
 
   @property
   @abstractmethod
@@ -118,6 +123,8 @@ class LeadDataCarController:
     self.lead_visible = False
     self.gap_counter = 0
     self.object_gap = 0
+    self.lead_following = False
+    self.following_counter = 0
     self.lead_distance = 0
     self.lead_rel_speed = 0
 
@@ -148,7 +155,7 @@ class LeadDataCarController:
       self._lead_off_counter = counter
       self._lead_on_counter = 0  # reset opposite counter
 
-  def update_lead_data(self, CC_SP: structs.CarControlSP, v_ego: float = 0.0) -> None:
+  def update_lead_data(self, CC_SP: structs.CarControlSP, v_ego: float = 0.0, CC: "structs.CarControl | None" = None) -> None:
     self.lead_one = CC_SP.leadOne
     self.lead_two = CC_SP.leadTwo
 
@@ -156,6 +163,11 @@ class LeadDataCarController:
     self.lead_rel_speed = self.lead_one.vRel
     self._update_lead_visible_hysteresis(self.lead_one.status)
     self._update_object_gap(self.lead_distance, v_ego)
+    if CC is not None and self.lead_distance_smooth:
+      following = is_following_lead(CC.actuators.accel, v_ego, CC.hudControl.setSpeed, CC.hudControl.leadDistanceBars,
+                                    self.lead_distance, self.lead_rel_speed)
+      self.lead_following, self.following_counter = _hysteresis_update(self.lead_following, following, self.following_counter,
+                                                                       self.LEAD_HYSTERESIS_FRAMES)
 
     if not self.lead_visible:
       self.lead_distance_filter.initialized = False
@@ -169,6 +181,6 @@ class LeadDataCarController:
         lead_distance = round(self.lead_distance_filter.x, 1) if self.lead_visible else LEAD_DISTANCE_MAX
       else:
         lead_distance = int(self.lead_distance)
-      return CanFdLeadData(self.object_gap, lead_distance, self.lead_rel_speed, self.lead_visible)
+      return CanFdLeadData(self.object_gap, lead_distance, self.lead_rel_speed, self.lead_visible, self.lead_following)
 
     return CanLeadData(self.object_gap, self.lead_distance, self.lead_rel_speed, self.lead_visible)
