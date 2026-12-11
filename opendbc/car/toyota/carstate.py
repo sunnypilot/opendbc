@@ -57,7 +57,6 @@ class CarState(CarStateBase, CarStateExt):
     self.pcm_accel_net = 0.0
     self.pcm_neutral_force = 0.0  # N, PCM_CRUISE.NEUTRAL_FORCE: the PCM's force with no request (engine braking, or creep at walking pace)
     self.pcm_acc_braking = False  # PCM_CRUISE.ACC_BRAKING: the PCM is in brake mode
-    self.turbine_speed: float | None = None  # torque converter turbine speed; None on hybrids (eCVT, no torque converter)
     self.pcm_acc_status = 0    # PCM_CRUISE.CRUISE_STATE: 8 active, 11/7 the PCM's own standstill
     self.gvc = 0.0
 
@@ -71,13 +70,13 @@ class CarState(CarStateBase, CarStateExt):
 
     if not self.CP.flags & ToyotaFlags.SECOC.value:
       self.pcm_accel_net = cp.vl["PCM_CRUISE"]["ACCEL_NET"]
-      self.pcm_neutral_force = cp.vl["PCM_CRUISE"]["NEUTRAL_FORCE"]
+      # All non-SecOC, non-Mirai TSS2 hybrids broadcast NEUTRAL_FORCE on 0x2C9 (including non-TNGA hybrids where 0x1D2 is 0)
+      if (self.CP.flags & ToyotaFlags.TSS2) and (self.CP.flags & ToyotaFlags.HYBRID.value) and self.CP.carFingerprint != CAR.TOYOTA_MIRAI:
+        self.pcm_neutral_force = cp.vl["DRIVE_FORCE_HYBRID"]["NEUTRAL_FORCE"]
+      else:
+        self.pcm_neutral_force = cp.vl["PCM_CRUISE"]["NEUTRAL_FORCE"]
       self.gvc = cp.vl["VSC1S07"]["GVC"]
       self.pcm_acc_braking = bool(cp.vl["PCM_CRUISE"]["ACC_BRAKING"])
-      if self.CP.flags & ToyotaFlags.TSS2 and cp.ts_nanos["TRANSMISSION"]["TURBINE_SPEED"] > 0:
-        self.turbine_speed = cp.vl["TRANSMISSION"]["TURBINE_SPEED"]
-    else:
-      self.pcm_accel_net = cp.vl["PCM_CRUISE_3"]["ACCEL_NET"]
 
     ret.doorOpen = any([cp.vl["BODY_CONTROL_STATE"]["DOOR_OPEN_FL"], cp.vl["BODY_CONTROL_STATE"]["DOOR_OPEN_FR"],
                         cp.vl["BODY_CONTROL_STATE"]["DOOR_OPEN_RL"], cp.vl["BODY_CONTROL_STATE"]["DOOR_OPEN_RR"]])
@@ -230,8 +229,6 @@ class CarState(CarStateBase, CarStateExt):
     pt_messages = [
       ("BLINKERS_STATE", float('nan')),
     ]
-    if CP.flags & ToyotaFlags.TSS2 and not CP.flags & ToyotaFlags.SECOC:
-      pt_messages.append(("TRANSMISSION", float('nan')))  # not sent by hybrids
 
     return {
       Bus.pt: CANParser(DBC[CP.carFingerprint][Bus.pt], pt_messages, 0),
