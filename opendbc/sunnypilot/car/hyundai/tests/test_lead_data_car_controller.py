@@ -81,14 +81,11 @@ class TestLeadDataCarController(unittest.TestCase):
 class TestCameraSccLeadHud(unittest.TestCase):
   def test_desired_follow_distance_matches_long_mpc(self):
     from opendbc.sunnypilot.car.hyundai.lead_data_ext import desired_follow_distance
-    # no lead: t_follow * v + STOP_DISTANCE
-    self.assertAlmostEqual(desired_follow_distance(20.0, 20.0, 2), 1.45 * 20 + 6.0)
-    self.assertAlmostEqual(desired_follow_distance(20.0, 20.0, 1), 1.25 * 20 + 6.0)
-    self.assertAlmostEqual(desired_follow_distance(20.0, 20.0, 3), 1.45 * 20 + 6.0)
-    # slower lead needs more room, stopped ego only the stop distance
-    self.assertAlmostEqual(desired_follow_distance(20.0, 10.0, 2), (400 - 100) / 5 + 1.45 * 20 + 6.0)
-    self.assertAlmostEqual(desired_follow_distance(0.0, 0.0, 2), 6.0)
-    self.assertEqual(desired_follow_distance(60.0, 0.0, 2), 204.6)
+    self.assertAlmostEqual(desired_follow_distance(20.0, 2), 1.45 * 20 + 6.0)
+    self.assertAlmostEqual(desired_follow_distance(20.0, 1), 1.25 * 20 + 6.0)
+    self.assertAlmostEqual(desired_follow_distance(20.0, 3), 1.45 * 20 + 6.0)
+    self.assertAlmostEqual(desired_follow_distance(0.0, 2), 6.0)
+    self.assertEqual(desired_follow_distance(200.0, 2), 204.6)
 
   def test_smoothing_camera_scc_only(self):
     CP = structs.CarParams()

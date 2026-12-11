@@ -12,16 +12,14 @@ from opendbc.car.hyundai.values import HyundaiFlags
 LEAD_DISTANCE_MAX = 204.6  # m
 LEAD_FILTER_RC = 0.5  # s
 
-# openpilot long_mpc: COMFORT_BRAKE, STOP_DISTANCE, get_T_FOLLOW by leadDistanceBars (personality + 1)
-COMFORT_BRAKE = 2.5  # m/s^2
+# openpilot long_mpc: STOP_DISTANCE, get_T_FOLLOW by leadDistanceBars (personality + 1)
 STOP_DISTANCE = 6.0  # m
 T_FOLLOW = {1: 1.25, 2: 1.45, 3: 1.45}  # s
 
 
-def desired_follow_distance(v_ego: float, v_lead: float, lead_distance_bars: int) -> float:
-  t_follow = T_FOLLOW.get(lead_distance_bars, 1.45)
-  distance = (v_ego ** 2 - v_lead ** 2) / (2 * COMFORT_BRAKE) + t_follow * v_ego + STOP_DISTANCE
-  return min(LEAD_DISTANCE_MAX, max(0.0, distance))
+# the MPC's gap behind a lead at matched speed; its lead-speed term is left out, it swings the line with lead noise
+def desired_follow_distance(v_ego: float, lead_distance_bars: int) -> float:
+  return min(LEAD_DISTANCE_MAX, T_FOLLOW.get(lead_distance_bars, 1.45) * v_ego + STOP_DISTANCE)
 
 
 class LeadData(ABC):
@@ -92,7 +90,6 @@ class LeadDataCarController:
     self.object_gap = 0
     self.lead_distance = 0
     self.lead_rel_speed = 0
-    self.lead_speed = 0
 
   def _update_object_gap(self, lead_distance: float | None):
     new_gap = 5  # Default gap value if no lead distance is provided
@@ -124,7 +121,6 @@ class LeadDataCarController:
 
     self.lead_distance = self.lead_one.dRel
     self.lead_rel_speed = self.lead_one.vRel
-    self.lead_speed = self.lead_one.vLead
     self._update_lead_visible_hysteresis(self.lead_one.status)
     self._update_object_gap(self.lead_distance)
 

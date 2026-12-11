@@ -229,9 +229,7 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
         can_sends.append(hyundaicanfd.create_acc_control(self.packer, self.CAN, CC.enabled, self.accel_last, accel, stopping, CC.cruiseControl.override,
                                                          set_speed_in_units, hud_control, self.lead_data, CS.main_cruise_enabled, self.tuning,
                                                          camera_scc=bool(self.CP.flags & HyundaiFlags.CANFD_CAMERA_SCC),
-                                                         target_distance=desired_follow_distance(
-                                                           CS.out.vEgo, self.lead_speed if self.lead_visible else CS.out.vEgo,
-                                                           hud_control.leadDistanceBars)))
+                                                         target_distance=desired_follow_distance(CS.out.vEgo, hud_control.leadDistanceBars)))
         self.accel_last = accel
     else:
       # button presses
