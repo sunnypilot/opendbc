@@ -187,7 +187,7 @@ class TestRadarTracks(unittest.TestCase):
       self.assertEqual(len(rr.points), 1)
       pt = rr.points[0]
       self.assertAlmostEqual(pt.dRel, 30.0, places=2)
-      self.assertAlmostEqual(pt.yRel, -1.5, places=2)
+      self.assertAlmostEqual(pt.yRel, 1.5, places=2)
       self.assertAlmostEqual(pt.vRel, -2.0, places=2)
       track_ids.add(pt.trackId)
     self.assertEqual(len(track_ids), 1)

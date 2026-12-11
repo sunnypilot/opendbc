@@ -122,7 +122,8 @@ class RadarInterfaceExt(EsccRadarInterfaceBase):
           self.track_id += 1
 
         self.pts[key].dRel = msg[f"{slot}LONG_DIST"]
-        self.pts[key].yRel = msg[f"{slot}LAT_DIST"]
+        # LAT_DIST is positive right, yRel is positive left
+        self.pts[key].yRel = -msg[f"{slot}LAT_DIST"]
         self.pts[key].vRel = msg[f"{slot}REL_SPEED"]
 
     ret.points = list(self.pts.values())
