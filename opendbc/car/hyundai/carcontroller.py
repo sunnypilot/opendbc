@@ -12,7 +12,7 @@ from opendbc.sunnypilot.car.hyundai.ccnc import CcncCarController
 from opendbc.sunnypilot.car.hyundai.escc import EsccCarController
 from opendbc.sunnypilot.car.hyundai.icbm import IntelligentCruiseButtonManagementInterface
 from opendbc.sunnypilot.car.hyundai.longitudinal.controller import LongitudinalController
-from opendbc.sunnypilot.car.hyundai.lead_data_ext import LeadDataCarController
+from opendbc.sunnypilot.car.hyundai.lead_data_ext import LeadDataCarController, desired_follow_distance
 from opendbc.sunnypilot.car.hyundai.mads import MadsCarController
 
 VisualAlert = structs.CarControl.HUDControl.VisualAlert
@@ -228,7 +228,10 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
       if self.frame % 2 == 0:
         can_sends.append(hyundaicanfd.create_acc_control(self.packer, self.CAN, CC.enabled, self.accel_last, accel, stopping, CC.cruiseControl.override,
                                                          set_speed_in_units, hud_control, self.lead_data, CS.main_cruise_enabled, self.tuning,
-                                                         camera_scc=bool(self.CP.flags & HyundaiFlags.CANFD_CAMERA_SCC)))
+                                                         camera_scc=bool(self.CP.flags & HyundaiFlags.CANFD_CAMERA_SCC),
+                                                         target_distance=desired_follow_distance(
+                                                           CS.out.vEgo, self.lead_speed if self.lead_visible else CS.out.vEgo,
+                                                           hud_control.leadDistanceBars)))
         self.accel_last = accel
     else:
       # button presses

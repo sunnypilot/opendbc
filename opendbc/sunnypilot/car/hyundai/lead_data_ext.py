@@ -5,8 +5,23 @@ This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
 from abc import ABC, abstractmethod
-from opendbc.car import structs
+from opendbc.car import DT_CTRL, structs
+from opendbc.car.common.filter_simple import FirstOrderFilter
 from opendbc.car.hyundai.values import HyundaiFlags
+
+LEAD_DISTANCE_MAX = 204.6  # m
+LEAD_FILTER_RC = 0.5  # s
+
+# openpilot long_mpc: COMFORT_BRAKE, STOP_DISTANCE, get_T_FOLLOW by leadDistanceBars (personality + 1)
+COMFORT_BRAKE = 2.5  # m/s^2
+STOP_DISTANCE = 6.0  # m
+T_FOLLOW = {1: 1.25, 2: 1.45, 3: 1.45}  # s
+
+
+def desired_follow_distance(v_ego: float, v_lead: float, lead_distance_bars: int) -> float:
+  t_follow = T_FOLLOW.get(lead_distance_bars, 1.45)
+  distance = (v_ego ** 2 - v_lead ** 2) / (2 * COMFORT_BRAKE) + t_follow * v_ego + STOP_DISTANCE
+  return min(LEAD_DISTANCE_MAX, max(0.0, distance))
 
 
 class LeadData(ABC):
@@ -64,6 +79,8 @@ class LeadDataCarController:
 
   def __init__(self, CP: structs.CarParams):
     self.CP = CP
+    self.lead_distance_smooth = bool(CP.flags & HyundaiFlags.CANFD_CAMERA_SCC)
+    self.lead_distance_filter = FirstOrderFilter(LEAD_DISTANCE_MAX, LEAD_FILTER_RC, DT_CTRL, initialized=False)
 
     self.lead_one = {}
     self.lead_two = {}
@@ -75,6 +92,7 @@ class LeadDataCarController:
     self.object_gap = 0
     self.lead_distance = 0
     self.lead_rel_speed = 0
+    self.lead_speed = 0
 
   def _update_object_gap(self, lead_distance: float | None):
     new_gap = 5  # Default gap value if no lead distance is provided
@@ -106,12 +124,22 @@ class LeadDataCarController:
 
     self.lead_distance = self.lead_one.dRel
     self.lead_rel_speed = self.lead_one.vRel
+    self.lead_speed = self.lead_one.vLead
     self._update_lead_visible_hysteresis(self.lead_one.status)
     self._update_object_gap(self.lead_distance)
+
+    if not self.lead_visible:
+      self.lead_distance_filter.initialized = False
+    elif self.lead_one.status:
+      self.lead_distance_filter.update(self.lead_distance)
 
   @property
   def lead_data(self) -> LeadData:
     if self.CP.flags & HyundaiFlags.CANFD:
-      return CanFdLeadData(self.object_gap, self.lead_distance, self.lead_rel_speed, self.lead_visible)
+      if self.lead_distance_smooth:
+        lead_distance = round(self.lead_distance_filter.x, 1) if self.lead_visible else LEAD_DISTANCE_MAX
+      else:
+        lead_distance = int(self.lead_distance)
+      return CanFdLeadData(self.object_gap, lead_distance, self.lead_rel_speed, self.lead_visible)
 
     return CanLeadData(self.object_gap, self.lead_distance, self.lead_rel_speed, self.lead_visible)

@@ -76,3 +76,49 @@ class TestLeadDataCarController(unittest.TestCase):
     ld = ctrl.lead_data
     self.assertIsInstance(ld, CanFdLeadData)
     self.assertEqual(ld.object_rel_gap, 1)
+
+
+class TestCameraSccLeadHud(unittest.TestCase):
+  def test_desired_follow_distance_matches_long_mpc(self):
+    from opendbc.sunnypilot.car.hyundai.lead_data_ext import desired_follow_distance
+    # no lead: t_follow * v + STOP_DISTANCE
+    self.assertAlmostEqual(desired_follow_distance(20.0, 20.0, 2), 1.45 * 20 + 6.0)
+    self.assertAlmostEqual(desired_follow_distance(20.0, 20.0, 1), 1.25 * 20 + 6.0)
+    self.assertAlmostEqual(desired_follow_distance(20.0, 20.0, 3), 1.45 * 20 + 6.0)
+    # slower lead needs more room, stopped ego only the stop distance
+    self.assertAlmostEqual(desired_follow_distance(20.0, 10.0, 2), (400 - 100) / 5 + 1.45 * 20 + 6.0)
+    self.assertAlmostEqual(desired_follow_distance(0.0, 0.0, 2), 6.0)
+    self.assertEqual(desired_follow_distance(60.0, 0.0, 2), 204.6)
+
+  def test_smoothing_camera_scc_only(self):
+    CP = structs.CarParams()
+    CP.flags = int(HyundaiFlags.CANFD | HyundaiFlags.CANFD_CAMERA_SCC)
+    lead = LeadDataCarController(CP)
+    self.assertTrue(lead.lead_distance_smooth)
+    self.assertEqual(lead.lead_data.lead_distance, 204.6)
+
+    CP = structs.CarParams()
+    CP.flags = int(HyundaiFlags.CANFD)
+    self.assertFalse(LeadDataCarController(CP).lead_distance_smooth)
+
+  def test_camera_scc_acc_control(self):
+    from opendbc.can import CANPacker, CANParser
+    from opendbc.car.hyundai.hyundaicanfd import CanBus, create_acc_control
+    from types import SimpleNamespace
+    packer = CANPacker("hyundai_canfd_generated")
+    tuning = SimpleNamespace(stopping=False, actual_accel=0.0, jerk_lower=0, jerk_upper=0)
+    hud = SimpleNamespace(leadDistanceBars=2)
+    lead = CanFdLeadData(0, 30.3, -1.0, True)
+    CAN = CanBus(None, {0: {}, 1: {}, 2: {}})
+
+    parser = CANParser("hyundai_canfd_generated", [("SCC_CONTROL", 50)], CAN.ECAN)
+    for enabled, main_on, gas, obj_sta, target in ((True, True, False, 2, 35.0), (False, True, False, 1, 204.6),
+                                                  (True, True, True, 1, 35.0), (False, False, False, 0, 204.6)):
+      msg = create_acc_control(packer, CAN, enabled, 0, 0, False, gas, 100, hud, lead, main_on, tuning,
+                               camera_scc=True, target_distance=35.0)
+      parser.update([(0, [msg])])
+      vl = parser.vl["SCC_CONTROL"]
+      self.assertEqual(vl["SCC_ObjSta"], obj_sta)
+      self.assertAlmostEqual(vl["TARGET_DISTANCE"], target, places=1)
+      self.assertAlmostEqual(vl["ACC_ObjDist"], 30.3, places=1)
+      self.assertEqual(vl["ZEROS_6"], 0x100)
