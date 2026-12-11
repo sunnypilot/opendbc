@@ -10,6 +10,7 @@ from opendbc.car.hyundai.radar_interface import RadarInterface
 
 from opendbc.sunnypilot.car.hyundai.escc import ESCC_MSG
 from opendbc.sunnypilot.car.hyundai.longitudinal.helpers import get_longitudinal_tune
+from opendbc.sunnypilot.car.hyundai.radar_interface_ext import has_radar_tracks
 from opendbc.sunnypilot.car.hyundai.values import HyundaiFlagsSP, HyundaiSafetyFlagsSP
 
 ButtonType = structs.CarState.ButtonEvent.Type
@@ -194,6 +195,10 @@ class CarInterface(CarInterfaceBase):
 
       if any(0x161 in fingerprint[b] and 0x162 in fingerprint[b] for b in (CAN.ECAN, CAN.CAM)):
         ret.flags |= HyundaiFlagsSP.CCNC.value
+
+      if Bus.radar in DBC[candidate] and has_radar_tracks(fingerprint, CAN.ACAN):
+        ret.flags |= HyundaiFlagsSP.RADAR_TRACKS.value
+        stock_cp.radarUnavailable = False
     else:
       # Detect smartMDPS, which bypasses EPS low-speed lockout, allowing sunnypilot to send steering commands down to 0
       if 0x2AA in fingerprint[0]:
