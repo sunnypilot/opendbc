@@ -4,6 +4,17 @@ from opendbc.car.hyundai.hyundaicanfd import CanBus
 from opendbc.car.hyundai.values import DBC, HyundaiFlags
 
 from opendbc.sunnypilot.car.hyundai.escc import EsccRadarInterfaceBase
+from opendbc.sunnypilot.car.hyundai.values import HyundaiFlagsSP
+
+RADAR_TRACKS_START_ADDR = 0x210
+RADAR_TRACKS_MSG_COUNT = 16
+RADAR_TRACKS_MSG_SIZE = 32
+RADAR_TRACKS_ADDRS = range(RADAR_TRACKS_START_ADDR, RADAR_TRACKS_START_ADDR + RADAR_TRACKS_MSG_COUNT)
+RADAR_TRACKS_SLOTS = ("1_", "2_")
+
+
+def has_radar_tracks(fingerprint: dict[int, dict[int, int]], bus: int) -> bool:
+  return all(fingerprint[bus].get(addr) == RADAR_TRACKS_MSG_SIZE for addr in RADAR_TRACKS_ADDRS)
 
 
 class RadarInterfaceExt(EsccRadarInterfaceBase):
@@ -20,8 +31,12 @@ class RadarInterfaceExt(EsccRadarInterfaceBase):
     self.track_id = 0
 
   @property
+  def use_radar_tracks(self) -> bool:
+    return bool(self.CP_SP.flags & HyundaiFlagsSP.RADAR_TRACKS)
+
+  @property
   def use_radar_interface_ext(self) -> bool:
-    return self.use_escc or self.CP.flags & (HyundaiFlags.CAMERA_SCC | HyundaiFlags.CANFD_CAMERA_SCC)
+    return self.use_escc or self.use_radar_tracks or self.CP.flags & (HyundaiFlags.CAMERA_SCC | HyundaiFlags.CANFD_CAMERA_SCC)
 
   def get_msg_src(self) -> str:
     if self.use_escc:
@@ -29,6 +44,10 @@ class RadarInterfaceExt(EsccRadarInterfaceBase):
     return "SCC_CONTROL" if self.CP.flags & HyundaiFlags.CANFD_CAMERA_SCC else "SCC11"
 
   def get_radar_ext_can_parser(self) -> CANParser | None:
+    if self.use_radar_tracks:
+      messages = [(f"RADAR_TRACK_{addr:x}", 20) for addr in RADAR_TRACKS_ADDRS]
+      return CANParser(DBC[self.CP.carFingerprint][Bus.radar], messages, CanBus(self.CP).ACAN)
+
     if self.ESCC.enabled:
       lead_src, bus = "ESCC", 0
     elif self.CP.flags & (HyundaiFlags.CAMERA_SCC | HyundaiFlags.CANFD_CAMERA_SCC):
@@ -41,6 +60,8 @@ class RadarInterfaceExt(EsccRadarInterfaceBase):
     return CANParser(DBC[self.CP.carFingerprint][Bus.pt], messages, bus)
 
   def get_trigger_msg(self, default_trigger_msg) -> int:
+    if self.use_radar_tracks:
+      return RADAR_TRACKS_ADDRS[-1]
     if self.ESCC.enabled:
       return self.ESCC.trigger_msg
     if self.CP.flags & (HyundaiFlags.CAMERA_SCC | HyundaiFlags.CANFD_CAMERA_SCC):
@@ -59,6 +80,9 @@ class RadarInterfaceExt(EsccRadarInterfaceBase):
       ret.errors.canError = True
       return ret
 
+    if self.use_radar_tracks:
+      return self.update_radar_tracks(rcp, ret)
+
     for ii in range(1):
       msg_src = self.get_msg_src()
       msg = rcp.vl[msg_src]
@@ -76,6 +100,30 @@ class RadarInterfaceExt(EsccRadarInterfaceBase):
 
       else:
         del self.pts[ii]
+
+    ret.points = list(self.pts.values())
+    return ret
+
+  def update_radar_tracks(self, rcp: CANParser, ret: structs.RadarData) -> structs.RadarData:
+    for addr in RADAR_TRACKS_ADDRS:
+      msg = rcp.vl[f"RADAR_TRACK_{addr:x}"]
+
+      for i, slot in enumerate(RADAR_TRACKS_SLOTS):
+        key = addr * len(RADAR_TRACKS_SLOTS) + i
+
+        # 2 = measured, 3 = coasted
+        if msg[f"{slot}STATE_ALT"] not in (2, 3):
+          self.pts.pop(key, None)
+          continue
+
+        if key not in self.pts:
+          self.pts[key] = structs.RadarData.RadarPoint()
+          self.pts[key].trackId = self.track_id
+          self.track_id += 1
+
+        self.pts[key].dRel = msg[f"{slot}LONG_DIST"]
+        self.pts[key].yRel = msg[f"{slot}LAT_DIST"]
+        self.pts[key].vRel = msg[f"{slot}REL_SPEED"]
 
     ret.points = list(self.pts.values())
     return ret

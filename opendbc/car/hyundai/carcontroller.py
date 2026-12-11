@@ -12,7 +12,7 @@ from opendbc.sunnypilot.car.hyundai.ccnc import CcncCarController
 from opendbc.sunnypilot.car.hyundai.escc import EsccCarController
 from opendbc.sunnypilot.car.hyundai.icbm import IntelligentCruiseButtonManagementInterface
 from opendbc.sunnypilot.car.hyundai.longitudinal.controller import LongitudinalController
-from opendbc.sunnypilot.car.hyundai.lead_data_ext import LeadDataCarController
+from opendbc.sunnypilot.car.hyundai.lead_data_ext import LeadDataCarController, desired_follow_distance
 from opendbc.sunnypilot.car.hyundai.mads import MadsCarController
 
 VisualAlert = structs.CarControl.HUDControl.VisualAlert
@@ -80,7 +80,7 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
     EsccCarController.update_escc(self, CS)
     LeadDataCarController.update_lead_data(self, CC_SP)
     MadsCarController.update_mads(self, self.CP, CC, CC_SP, self.frame)
-    if self.frame % 5 == 0:
+    if self.frame % 2 == 0:
       LongitudinalController.update_longitudinal(self, CC, CS)
 
     actuators = CC.actuators
@@ -223,11 +223,13 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
     if self.CP.openpilotLongitudinalControl:
       if lka_steering:
         can_sends.extend(hyundaicanfd.create_adrv_messages(self.packer, self.CAN, self.frame))
-      elif not self.ccnc_lfa_steering:
+      elif not (self.ccnc_lfa_steering or self.CP.flags & HyundaiFlags.CANFD_CAMERA_SCC):
         can_sends.extend(hyundaicanfd.create_fca_warning_light(self.packer, self.CAN, self.frame))
       if self.frame % 2 == 0:
         can_sends.append(hyundaicanfd.create_acc_control(self.packer, self.CAN, CC.enabled, self.accel_last, accel, stopping, CC.cruiseControl.override,
-                                                         set_speed_in_units, hud_control, self.lead_data, CS.main_cruise_enabled, self.tuning))
+                                                         set_speed_in_units, hud_control, self.lead_data, CS.main_cruise_enabled, self.tuning,
+                                                         camera_scc=bool(self.CP.flags & HyundaiFlags.CANFD_CAMERA_SCC),
+                                                         target_distance=desired_follow_distance(CS.out.vEgo, hud_control.leadDistanceBars)))
         self.accel_last = accel
     else:
       # button presses
