@@ -28,21 +28,21 @@ class CarController(CarControllerBase, CoopSteeringCarController):
     self.VM = VehicleModel(get_safety_CP())
 
   def update(self, CC, CC_SP, CS, now_nanos):
-    CoopSteeringCarController.update_coop_steering(self, self.CP_SP)
     actuators = CC.actuators
     can_sends = []
 
     # Tesla EPS enforces disabling steering on heavy lateral override force.
     # When enabling in a tight curve, we wait until user reduces steering force to start steering.
     # Canceling is done on rising edge and is handled generically with CC.cruiseControl.cancel
-    lat_active = CC.latActive and CS.hands_on_level < 3
-
     if self.frame % 2 == 0:
+      lat_active = CoopSteeringCarController.get_lat_active(self, CC.latActive, CS, self.CP_SP)
+
       # Angular rate limit based on speed
       self.apply_angle_last = apply_steer_angle_limits_vm(actuators.steeringAngleDeg, self.apply_angle_last, CS.out.vEgoRaw, CS.out.steeringAngleDeg,
                                                           lat_active, CarControllerParams, self.VM)
 
-      can_sends.append(self.tesla_can.create_steering_control(self.apply_angle_last, lat_active, self.coop_steering.control_type))
+      apply_angle = CoopSteeringCarController.update_coop_steering(self, self.apply_angle_last, lat_active, self.CP_SP, CS.out, self.VM)
+      can_sends.append(self.tesla_can.create_steering_control(apply_angle, lat_active))
 
     if self.frame % 10 == 0:
       can_sends.append(self.tesla_can.create_steering_allowed())
