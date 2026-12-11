@@ -17,9 +17,39 @@ STOP_DISTANCE = 6.0  # m
 T_FOLLOW = {1: 1.25, 2: 1.45, 3: 1.45}  # s
 
 
+# camera SCC cluster, from the camera's own SCC_CONTROL: ObjGap places the lead icon by headway past a standstill gap
+OBJ_GAP_STANDSTILL = 4.0  # m
+OBJ_GAP_HEADWAY = (1.06, 1.37, 1.96)  # s, ObjGap 2 -> 3, 3 -> 4, 4 -> 5
+# SCC_ObjSta 2 marks the lead as the one being followed, 1 only seen
+OBJ_STA_FOLLOW_GAP = 1.1  # TARGET_DISTANCE multiple
+OBJ_STA_CLOSING = -0.5  # m/s
+OBJ_STA_BELOW_SET = 5.0  # m/s
+
+
 # the MPC's gap behind a lead at matched speed; its lead-speed term is left out, it swings the line with lead noise
 def desired_follow_distance(v_ego: float, lead_distance_bars: int) -> float:
   return min(LEAD_DISTANCE_MAX, T_FOLLOW.get(lead_distance_bars, 1.45) * v_ego + STOP_DISTANCE)
+
+
+def camera_scc_hud(enabled: bool, gas_override: bool, main_cruise_enabled: bool, accel: float, v_ego: float,
+                   hud_control, lead_data: "LeadData") -> dict[str, float]:
+  target_distance = desired_follow_distance(v_ego, hud_control.leadDistanceBars) if enabled else LEAD_DISTANCE_MAX
+  if not lead_data.lead_visible:
+    obj_sta = 0
+  elif enabled and not gas_override:
+    following = accel < 0 or lead_data.lead_distance < OBJ_STA_FOLLOW_GAP * target_distance or \
+                lead_data.lead_rel_speed < OBJ_STA_CLOSING or hud_control.setSpeed - v_ego > OBJ_STA_BELOW_SET
+    obj_sta = 2 if following else 1
+  else:
+    obj_sta = 1 if enabled or main_cruise_enabled else 0
+
+  return {
+    "TARGET_DISTANCE": target_distance,
+    "ZEROS_6": 0x100,
+    "SCC_ObjSta": obj_sta,
+    "ObjGap": lead_data.object_gap if enabled and lead_data.lead_visible else 0,
+    "DISTANCE_SETTING": hud_control.leadDistanceBars if enabled else 0,
+  }
 
 
 class LeadData(ABC):
@@ -91,10 +121,13 @@ class LeadDataCarController:
     self.lead_distance = 0
     self.lead_rel_speed = 0
 
-  def _update_object_gap(self, lead_distance: float | None):
+  def _update_object_gap(self, lead_distance: float | None, v_ego: float = 0.0):
     new_gap = 5  # Default gap value if no lead distance is provided
     if lead_distance is None or lead_distance == 0:
       new_gap = 0
+    elif self.lead_distance_smooth:
+      headway = (lead_distance - OBJ_GAP_STANDSTILL) / max(v_ego, 0.3)
+      new_gap = 2 + sum(headway >= t for t in OBJ_GAP_HEADWAY)
     elif lead_distance < 20:
       new_gap = 2
     elif lead_distance < 25:
@@ -115,14 +148,14 @@ class LeadDataCarController:
       self._lead_off_counter = counter
       self._lead_on_counter = 0  # reset opposite counter
 
-  def update_lead_data(self, CC_SP: structs.CarControlSP) -> None:
+  def update_lead_data(self, CC_SP: structs.CarControlSP, v_ego: float = 0.0) -> None:
     self.lead_one = CC_SP.leadOne
     self.lead_two = CC_SP.leadTwo
 
     self.lead_distance = self.lead_one.dRel
     self.lead_rel_speed = self.lead_one.vRel
     self._update_lead_visible_hysteresis(self.lead_one.status)
-    self._update_object_gap(self.lead_distance)
+    self._update_object_gap(self.lead_distance, v_ego)
 
     if not self.lead_visible:
       self.lead_distance_filter.initialized = False
