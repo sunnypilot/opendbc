@@ -801,6 +801,14 @@ class CAR(Platforms):
     CarSpecs(wheelbase=3.1, steerRatio=16),
     flags=HyundaiFlags.EV,
   )
+  KIA_EV5 = HyundaiCanFDPlatformConfig(
+    [
+      HyundaiCarDocs("Kia EV5 (without HDA II) 2027", "Highway Driving Assist", car_parts=CarParts.common([CarHarness.hyundai_a])),
+    ],
+    # learned steerRatio is ~15.8, but 13.7 keeps the carcontroller angle limits matched to the panda's baseline angle model
+    CarSpecs(wheelbase=2.75, steerRatio=13.7),
+    flags=HyundaiFlags.EV,
+  )
   GENESIS_GV70_ELECTRIFIED_2ND_GEN = HyundaiCanFDPlatformConfig(
     [
       HyundaiCarDocs("Genesis GV70 Electrified 2026", "All", car_parts=CarParts.common([CarHarness.hyundai_m])),
