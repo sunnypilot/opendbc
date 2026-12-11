@@ -159,7 +159,7 @@ def create_acc_control(packer, CAN, enabled, accel_last, accel, stopping, gas_ov
 
   # the camera's own SCC_CONTROL sets these; its ADRV_0x160 is forwarded on camera SCC
   if camera_scc:
-    values.update(camera_scc_hud(enabled, gas_override, main_cruise_enabled, tuning.actual_accel, v_ego, hud_control, lead_data))
+    values.update(camera_scc_hud(enabled, gas_override, main_cruise_enabled, v_ego, hud_control, lead_data))
 
   return packer.make_can_msg("SCC_CONTROL", CAN.ECAN, values)
 
