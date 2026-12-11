@@ -106,7 +106,7 @@ class TestCameraSccLeadHud(unittest.TestCase):
     from opendbc.car.hyundai.hyundaicanfd import CanBus, create_acc_control
     from types import SimpleNamespace
     packer = CANPacker("hyundai_canfd_generated")
-    tuning = SimpleNamespace(stopping=False, actual_accel=0.0, jerk_lower=0, jerk_upper=0)
+    tuning = SimpleNamespace(stopping=False, actual_accel=0.0, jerk_lower=0, jerk_upper=0, comfort_band_upper=0, comfort_band_lower=0)
     hud = SimpleNamespace(leadDistanceBars=2)
     lead = CanFdLeadData(0, 30.3, -1.0, True)
     CAN = CanBus(None, {0: {}, 1: {}, 2: {}})
