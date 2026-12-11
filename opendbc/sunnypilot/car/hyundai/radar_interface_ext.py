@@ -1,3 +1,4 @@
+from opendbc.can.dbc import SignalType
 from opendbc.can.parser import CANParser
 from opendbc.car import structs, Bus
 from opendbc.car.hyundai.hyundaicanfd import CanBus
@@ -11,6 +12,14 @@ RADAR_TRACKS_MSG_COUNT = 16
 RADAR_TRACKS_MSG_SIZE = 32
 RADAR_TRACKS_ADDRS = range(RADAR_TRACKS_START_ADDR, RADAR_TRACKS_START_ADDR + RADAR_TRACKS_MSG_COUNT)
 RADAR_TRACKS_SLOTS = ("1_", "2_")
+RADAR_TRACKS_SIGNALS = tuple(slot + sig for slot in RADAR_TRACKS_SLOTS for sig in ("STATE_ALT", "LONG_DIST", "LAT_DIST", "REL_SPEED"))
+
+
+def _decode_only(cp: CANParser, signals: tuple[str, ...]) -> CANParser:
+  # ~0.7 ms device per radar update without this; the wide CAN FD frames carry signals we never read
+  for state in cp.message_states.values():
+    state.signals = [s for s in state.signals if s.name in signals or s.type != SignalType.DEFAULT]
+  return cp
 
 
 def has_radar_tracks(fingerprint: dict[int, dict[int, int]], bus: int) -> bool:
@@ -46,7 +55,8 @@ class RadarInterfaceExt(EsccRadarInterfaceBase):
   def get_radar_ext_can_parser(self) -> CANParser | None:
     if self.use_radar_tracks:
       messages = [(f"RADAR_TRACK_{addr:x}", 20) for addr in RADAR_TRACKS_ADDRS]
-      return CANParser(DBC[self.CP.carFingerprint][Bus.radar], messages, CanBus(self.CP).ACAN)
+      cp = CANParser(DBC[self.CP.carFingerprint][Bus.radar], messages, CanBus(self.CP).ACAN)
+      return _decode_only(cp, RADAR_TRACKS_SIGNALS)
 
     if self.ESCC.enabled:
       lead_src, bus = "ESCC", 0
