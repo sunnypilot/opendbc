@@ -80,3 +80,4 @@ class HyundaiFlagsSP(IntFlag):
   CANFD_LFA_ALT_STEER = 2 ** 13  # angle steering straight to the MDPS on LFA_ALT, no ADAS ECU in between
   CANFD_ANGLE_STEERING = 2 ** 14
   ADAS_ECU_INTERCEPTOR = 2 ** 15  # whether we have the ADAS ECU interceptor available/present
+  RADAR_TRACKS = 2 ** 18

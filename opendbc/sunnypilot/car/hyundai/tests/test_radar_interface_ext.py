@@ -5,9 +5,11 @@ from opendbc.testing import parameterized
 from opendbc.can import CANPacker
 from opendbc.car import CanData, gen_empty_fingerprint
 from opendbc.car.car_helpers import interfaces
-from opendbc.car.hyundai.values import CAR, HyundaiFlags
+from opendbc.car import Bus
+from opendbc.car.hyundai.values import CAR, DBC, HyundaiFlags
 from opendbc.sunnypilot.car.hyundai.escc import ESCC_MSG
-from opendbc.sunnypilot.car.hyundai.radar_interface_ext import RADAR_TRACKS_ADDRS, RADAR_TRACKS_MSG_SIZE
+from opendbc.sunnypilot.car.hyundai.radar_interface_ext import radar_track_layout
+from opendbc.sunnypilot.car.hyundai.values import HyundaiFlagsSP
 
 ESCC_CARS = [
   (CAR.HYUNDAI_ELANTRA_2021, ESCC_MSG),
@@ -123,13 +125,27 @@ class TestRadarInterfaceExt(unittest.TestCase):
       self.assertTrue(rr is None or len(rr.errors) > 0)
 
 
+# (car, A-CAN bus, real frame, decoded slot-1 values, yRel sign)
+RADAR_TRACK_CARS = [
+  # LKA steering harness: A-CAN is bus 0. 79f534ddd71804c0/00000207--d9c251d178/1
+  (CAR.GENESIS_GV80_2025, 0, 0x3B0, "8f4a804a24b83007e0e0eccd3fe19fff01000005d0020000",
+   {'STATE': 3, 'LONG_DIST': 22.4, 'LAT_DIST': -15.3, 'REL_SPEED': -0.51}),
+  # LFA steering harness: A-CAN is bus 1. 2022 Tucson Hybrid
+  (CAR.HYUNDAI_TUCSON_4TH_GEN, 1, 0x214, "8008b10a461100004af40b8f395900004500000000000000ff0f000000000000",
+   {'1_STATE_ALT': 2, '2_STATE_ALT': 0, '1_LONG_DIST': 54.9, '1_LAT_DIST': 9.55, '1_REL_SPEED': -16.49}),
+]
 
-def _radar_tracks_fingerprint(size: int = RADAR_TRACKS_MSG_SIZE):
-  # LKA steering harness: A-CAN is bus 0
+
+def _radar_tracks_fingerprint(car_name, bus, size=None):
+  layout = radar_track_layout(car_name)
   fingerprint = gen_empty_fingerprint()
-  fingerprint[2][0x50] = 16
-  fingerprint[0].update({addr: size for addr in RADAR_TRACKS_ADDRS})
+  if bus == 0:
+    fingerprint[2][0x50] = 16
+  fingerprint[bus].update({addr: size or layout.size for addr in layout.addrs})
   return fingerprint
+
+
+DBC_NAMES = {car: DBC[car][Bus.radar] for car, *_ in RADAR_TRACK_CARS}
 
 
 class TestRadarTracks(unittest.TestCase):
@@ -138,58 +154,69 @@ class TestRadarTracks(unittest.TestCase):
     CarInterface = interfaces[car_name]
     CP = CarInterface.get_params(car_name, fingerprint, [], False, False, False)
     CP_SP = CarInterface.get_params_sp(CP, car_name, fingerprint, [], False, False, False)
-    return CarInterface.RadarInterface(CP, CP_SP), CP
+    return CarInterface.RadarInterface(CP, CP_SP), CP, CP_SP
 
-  def test_detection(self):
-    RD, CP = self._setup(CAR.GENESIS_GV80_2025, _radar_tracks_fingerprint())
+  @parameterized("car_name, bus, addr, dat, expected", RADAR_TRACK_CARS)
+  def test_detection(self, car_name, bus, addr, dat, expected):
+    RD, CP, CP_SP = self._setup(car_name, _radar_tracks_fingerprint(car_name, bus))
     self.assertFalse(CP.radarUnavailable)
+    self.assertTrue(CP_SP.flags & HyundaiFlagsSP.RADAR_TRACKS)
     self.assertTrue(RD.use_radar_tracks)
-    self.assertEqual(RD.trigger_msg, RADAR_TRACKS_ADDRS[-1])
+    self.assertEqual(RD.trigger_msg, radar_track_layout(car_name).addrs[-1])
 
     # other layouts share these addresses at other sizes
-    for fingerprint in (_radar_tracks_fingerprint(size=8), gen_empty_fingerprint()):
-      RD, CP = self._setup(CAR.GENESIS_GV80_2025, fingerprint)
-      self.assertTrue(CP.radarUnavailable)
+    for fingerprint in (_radar_tracks_fingerprint(car_name, bus, size=8), gen_empty_fingerprint()):
+      RD, CP, CP_SP = self._setup(car_name, fingerprint)
+      self.assertFalse(CP_SP.flags & HyundaiFlagsSP.RADAR_TRACKS)
       self.assertFalse(RD.use_radar_tracks)
 
+  def test_camera_scc_without_tracks(self):
+    RD, CP, _ = self._setup(CAR.HYUNDAI_TUCSON_4TH_GEN, gen_empty_fingerprint())
+    self.assertTrue(CP.flags & HyundaiFlags.CANFD_CAMERA_SCC)
+    self.assertFalse(CP.radarUnavailable)
+    self.assertEqual(RD.trigger_msg, 0x1A0)
+
   def test_no_radar_dbc(self):
-    RD, CP = self._setup(CAR.KIA_EV9, _radar_tracks_fingerprint())
+    self.assertIsNone(radar_track_layout(CAR.KIA_EV6))
+    RD, _, _ = self._setup(CAR.KIA_EV6, _radar_tracks_fingerprint(CAR.HYUNDAI_TUCSON_4TH_GEN, 1))
     self.assertFalse(RD.use_radar_tracks)
 
-  def test_real_frame(self):
-    # GENESIS_GV80_2025 79f534ddd71804c0/00000207--d9c251d178/1
-    addr, dat = 0x3B0, bytes.fromhex("8f4a804a24b83007e0e0eccd3fe19fff01000005d0020000")
-    RD, _ = self._setup(CAR.GENESIS_GV80_2025, _radar_tracks_fingerprint())
-    RD.rcp.update([(0, [(addr, dat, 0)])])
+  @parameterized("car_name, bus, addr, dat, expected", RADAR_TRACK_CARS)
+  def test_real_frame(self, car_name, bus, addr, dat, expected):
+    RD, _, _ = self._setup(car_name, _radar_tracks_fingerprint(car_name, bus))
+    RD.rcp.update([(0, [(addr, bytes.fromhex(dat), bus)])])
     msg = RD.rcp.vl[f"RADAR_TRACK_{addr:x}"]
-    self.assertEqual(msg['STATE'], 3)
-    self.assertAlmostEqual(msg['LONG_DIST'], 22.4, places=2)
-    self.assertAlmostEqual(msg['LAT_DIST'], -15.3, places=2)
-    self.assertAlmostEqual(msg['REL_SPEED'], -0.51, places=2)
+    for sig, val in expected.items():
+      self.assertAlmostEqual(msg[sig], val, places=2)
 
-  def test_tracks(self):
-    RD, _ = self._setup(CAR.GENESIS_GV80_2025, _radar_tracks_fingerprint())
-    packer = CANPacker('hyundai_radar_3a5_3c4_generated')
-    target = 0x3B0
+  @parameterized("car_name, bus, addr, dat, expected", RADAR_TRACK_CARS)
+  def test_tracks(self, car_name, bus, addr, dat, expected):
+    RD, _, _ = self._setup(car_name, _radar_tracks_fingerprint(car_name, bus))
+    layout = radar_track_layout(car_name)
+    packer = CANPacker(DBC_NAMES[car_name])
+    slot = layout.slots[-1]
+    measured, coasted = layout.valid_states
 
     def cycle(t, state):
       msgs = []
-      for addr in RADAR_TRACKS_ADDRS:
-        values = {'STATE': state, 'LONG_DIST': 30.0, 'LAT_DIST': -1.5, 'REL_SPEED': -2.0} if addr == target else {'STATE': 0}
-        msgs.append(packer.make_can_msg(f"RADAR_TRACK_{addr:x}", 0, values))
+      for track_addr in layout.addrs:
+        values = {f'{slot}{layout.state}': state, f'{slot}LONG_DIST': 30.0, f'{slot}LAT_DIST': -1.5, f'{slot}REL_SPEED': -2.0} \
+                 if track_addr == addr else {}
+        msgs.append(packer.make_can_msg(f"RADAR_TRACK_{track_addr:x}", bus, values))
       return RD.update([(int(t * 1e9), msgs)])
 
     track_ids = set()
     for i in range(5):
-      rr = cycle(i * 0.05, 3)
+      rr = cycle(i * 0.05, measured)
       self.assertFalse(rr.errors.canError)
       self.assertEqual(len(rr.points), 1)
       pt = rr.points[0]
       self.assertAlmostEqual(pt.dRel, 30.0, places=2)
-      self.assertAlmostEqual(pt.yRel, -1.5, places=2)
+      self.assertAlmostEqual(pt.yRel, -1.5 * layout.lat_sign, places=2)
       self.assertAlmostEqual(pt.vRel, -2.0, places=2)
       track_ids.add(pt.trackId)
     self.assertEqual(len(track_ids), 1)
 
-    self.assertEqual(len(cycle(0.25, 0).points), 0)
-    self.assertNotIn(cycle(0.3, 3).points[0].trackId, track_ids)
+    self.assertEqual(len(cycle(0.25, coasted).points), 1)
+    self.assertEqual(len(cycle(0.3, 0).points), 0)
+    self.assertNotIn(cycle(0.35, measured).points[0].trackId, track_ids)
