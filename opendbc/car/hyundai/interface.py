@@ -13,7 +13,7 @@ from opendbc.sunnypilot.car.hyundai.escc import ESCC_MSG
 from opendbc.sunnypilot.car.hyundai.interceptors.adas_drv_interceptor import ADAS_INTERCEPTOR_HEARTBEAT_MSG
 from opendbc.sunnypilot.car.hyundai.lfa_alt import LFA_ALT_MSG, lfa_alt_steering
 from opendbc.sunnypilot.car.hyundai.longitudinal.helpers import get_longitudinal_tune
-from opendbc.sunnypilot.car.hyundai.radar_interface_ext import has_radar_tracks
+from opendbc.sunnypilot.car.hyundai.radar_interface_ext import detect_radar_tracks, disables_ecu_for_long
 from opendbc.sunnypilot.car.hyundai.values import HyundaiFlagsSP, HyundaiSafetyFlagsSP, ANGLE_STEERING_MODEL_BY_CAR, encode_angle_model_id
 
 ButtonType = structs.CarState.ButtonEvent.Type
@@ -226,10 +226,6 @@ class CarInterface(CarInterfaceBase):
 
       if any(0x161 in fingerprint[b] and 0x162 in fingerprint[b] for b in (CAN.ECAN, CAN.CAM)):
         ret.flags |= HyundaiFlagsSP.CCNC.value
-
-      if has_radar_tracks(candidate, fingerprint, CAN.ACAN):
-        ret.flags |= HyundaiFlagsSP.RADAR_TRACKS.value
-        stock_cp.radarUnavailable = False
     else:
       # Detect smartMDPS, which bypasses EPS low-speed lockout, allowing sunnypilot to send steering commands down to 0
       if 0x2AA in fingerprint[0]:
@@ -277,6 +273,9 @@ class CarInterface(CarInterfaceBase):
     if stock_cp.openpilotLongitudinalControl:
       stock_cp.safetyConfigs[-1].safetyParam |= HyundaiSafetyFlags.LONG.value
 
+    if stock_cp.flags & HyundaiFlags.CANFD:
+      detect_radar_tracks(stock_cp, ret, fingerprint, CAN.ACAN)
+
     return ret
 
   @staticmethod
@@ -292,8 +291,7 @@ class CarInterface(CarInterfaceBase):
     if communication_control is None:
       communication_control = bytes([uds.SERVICE_TYPE.COMMUNICATION_CONTROL, 0x80 | uds.CONTROL_TYPE.DISABLE_RX_DISABLE_TX, uds.MESSAGE_TYPE.NORMAL])
 
-    if CP.openpilotLongitudinalControl and not ((CP.flags & (HyundaiFlags.CANFD_CAMERA_SCC | HyundaiFlags.CAMERA_SCC)) or
-                                                (CP_SP.flags & (HyundaiFlagsSP.ENHANCED_SCC | HyundaiFlagsSP.ADAS_ECU_INTERCEPTOR))):
+    if disables_ecu_for_long(CP, CP_SP):
       addr, bus = 0x7d0, CanBus(CP).ECAN if CP.flags & HyundaiFlags.CANFD else 0
       if CP.flags & HyundaiFlags.CANFD_LKA_STEER_MSG.value:
         addr, bus = 0x730, CanBus(CP).ECAN
