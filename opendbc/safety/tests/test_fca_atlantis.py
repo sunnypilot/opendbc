@@ -36,6 +36,16 @@ class TestFcaAtlantis_Safety(common.CarSafetyTest, common.DriverTorqueSteeringSa
     values = {"CRUISE_STATUS": enable}
     return self.packer.make_can_msg_safety("ACC_2", 2, values)
 
+  def _acc_4_msg(self, ready=False, engaged=False, manual=False):
+    values = {"CRUISE_READY": ready, "CRUISE_ENGAGED": engaged, "CRUISE_MANUAL": manual}
+    return self.packer.make_can_msg_safety("ACC_4", 2, values)
+
+  def _acc_state_msg(self, enabled):
+    return self._acc_4_msg(ready=enabled)
+
+  def _ignore_frequency_check_msgs(self):
+    return [self._acc_4_msg()]
+
   def _speed_msg(self, speed):
     values = {"WHEEL_SPEED_%s" % s: speed for s in ["FL", "FR", "RL", "RR"]}
     return self.packer.make_can_msg_safety("ABS_1", 0, values)
@@ -251,6 +261,66 @@ class TestFcaAtlantis_Safety(common.CarSafetyTest, common.DriverTorqueSteeringSa
       self.safety.set_controls_allowed(False)
       for frame, torque in enumerate(range(1188, 0, -self.MAX_RATE_DOWN), start=1):
         self.assertTrue(self._tx_frame(frame * self.FRAME_US, sign * torque), f"{torque=}")
+
+  def _steer_with_mads_only(self, torque, disengage_on_brake=False, pause_on_brake=False):
+    # lateral allowed by the main switch, then steering up to torque with ACC never engaged
+    self._reset_safety_hooks()
+    self.safety.init_tests()
+    self.safety.set_mads_params(True, disengage_on_brake, pause_on_brake)
+    self._rx(self._speed_msg(100))
+    self._rx(self._user_brake_msg(False))
+    self._rx(self._torque_driver_msg(0))
+    self._rx(self._acc_state_msg(True))
+    self.assertTrue(self.safety.get_controls_allowed_lateral())
+    self.assertFalse(self.safety.get_controls_allowed())
+    self._set_prev_torque(torque)
+    self.assertTrue(self._tx_frame(0, torque))
+
+  def test_mads_winddown(self):
+    for sign in (1, -1):
+      for mode, msg in (({"disengage_on_brake": True}, self._user_brake_msg(True)),
+                        ({"pause_on_brake": True}, self._user_brake_msg(True)),
+                        ({}, self._acc_state_msg(False))):
+        with self.subTest(sign=sign, mode=mode):
+          self._steer_with_mads_only(sign * 1200, **mode)
+          self._rx(msg)
+          self.assertFalse(self.safety.get_controls_allowed_lateral())
+          for frame, torque in enumerate(range(1200, -1, -self.MAX_RATE_DOWN), start=1):
+            self.assertTrue(self._tx_frame(frame * self.FRAME_US, sign * torque), f"{torque=}")
+          self.assertFalse(self._tx(self._torque_cmd_msg(sign * self.MAX_RATE_UP)))
+
+  def test_mads_resume_during_winddown(self):
+    # brake released mid-winddown in pause mode: the rate limits continue from the last winddown frame
+    for sign in (1, -1):
+      self._steer_with_mads_only(sign * 800, pause_on_brake=True)
+      self._rx(self._user_brake_msg(True))
+      for frame, torque in enumerate((788, 776, 764), start=1):
+        self.assertTrue(self._tx_frame(frame * self.FRAME_US, sign * torque))
+      self._rx(self._user_brake_msg(False))
+      self.assertTrue(self.safety.get_controls_allowed_lateral())
+      self.assertTrue(self._tx_frame(4 * self.FRAME_US, sign * 776))
+      self.assertFalse(self._tx_frame(5 * self.FRAME_US, sign * (788 + 1)))
+
+  def test_mads_steering_continues_after_acc_cancel(self):
+    # with lateral still allowed, losing ACC must not start a winddown: torque may hold, grow and change sign
+    self._steer_with_mads_only(0)
+    self._rx(self._pcm_status_msg(True))
+    self.assertTrue(self.safety.get_controls_allowed())
+    self._rx(self._user_brake_msg(True))
+    self.assertFalse(self.safety.get_controls_allowed())
+    self.assertTrue(self.safety.get_controls_allowed_lateral())
+    torques = [*range(0, 121, 12), *[120] * 20, *range(120, -121, -12)]
+    for frame, torque in enumerate(torques, start=1):
+      self.assertTrue(self._tx_frame(frame * self.FRAME_US, torque), f"{torque=}")
+    # resume is longitudinal, so MADS alone doesn't allow it
+    self.assertFalse(self._tx(self._button_msg(resume=True)))
+
+  def test_acc_main_on(self):
+    for cruise_status, ready, engaged, manual in itertools.product((False, True), repeat=4):
+      self._rx(self._pcm_status_msg(cruise_status))
+      self._rx(self._acc_4_msg(ready, engaged, manual))
+      self.assertEqual(cruise_status or ready or engaged, self.safety.get_acc_main_on(),
+                       f"{cruise_status=} {ready=} {engaged=} {manual=}")
 
   def test_lka_command_once_per_lka_command_2(self):
     # Each allowed LKA_COMMAND_2 allows one LKA_COMMAND copy, so repeating a copy can't keep torque applied after

@@ -14,6 +14,7 @@
 #define FCA_ATLANTIS_LKA_HUD_3       0x5A2U
 #define FCA_ATLANTIS_ACC_2           0x22AU
 #define FCA_ATLANTIS_ACC_BUTTON      0x2FAU
+#define FCA_ATLANTIS_ACC_4           0x5E4U
 
 // Torque winddown after controls are lost (e.g. brake press). Cutting torque to zero in one frame is observed to
 // latch EPS LKA_FAULT, and stock LKA always ramps down. After a disengage, allow torque with LKA_ACTIVE set that
@@ -40,6 +41,7 @@ static safety_config fca_atlantis_init(uint16_t param) {
     {.msg = {{FCA_ATLANTIS_ABS_3, 0, 8, 100U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
     {.msg = {{FCA_ATLANTIS_ENGINE_2, 0, 8, 100U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
     {.msg = {{FCA_ATLANTIS_EPS_2, 0, 7, 100U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},
+    {.msg = {{FCA_ATLANTIS_ACC_4, 2, 8, 1U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true, .ignore_frequency_check = true}, { 0 }, { 0 }}},
   };
 
   return BUILD_SAFETY_CFG(fca_atlantis_rx_checks, FCA_ATLANTIS_TX_MSGS);
@@ -90,6 +92,17 @@ static void fca_atlantis_rx_hook(const CANPacket_t *msg) {
     bool cruise_engaged = GET_BIT(msg, 23U);
     pcm_cruise_check(cruise_engaged);
   }
+
+  // For MADS. Same rule as carstate's cruiseState.available.
+  if (msg_matches(msg, FCA_ATLANTIS_ACC_4, 2U)) {
+    // Signals: ACC_4.CRUISE_READY, ACC_4.CRUISE_ENGAGED
+    safety.acc_main_on = GET_BIT(msg, 60U) || GET_BIT(msg, 61U) || safety.cruise_engaged_prev;
+  }
+}
+
+// Lateral may be allowed by MADS alone, without ACC engaged
+static bool fca_atlantis_lat_allowed(void) {
+  return safety.controls_allowed || safety.controls_allowed_lateral;
 }
 
 // Winddown torque limit at time ts: falls from the last torque allowed while engaged, and reaches zero by itself
@@ -102,7 +115,7 @@ static int fca_atlantis_winddown_limit(uint32_t ts) {
 
 static bool fca_atlantis_winddown_allowed(int desired_torque, bool steer_req, uint32_t ts) {
   int last = safety.fca_atlantis_winddown_torque;
-  bool allowed = !safety.controls_allowed && steer_req && (desired_torque != 0) && (last != 0);
+  bool allowed = !fca_atlantis_lat_allowed() && steer_req && (desired_torque != 0) && (last != 0);
   // same sign, magnitude not growing, and under the falling limit
   allowed = allowed && ((desired_torque > 0) == (last > 0));
   allowed = allowed && (safety_max_int(desired_torque, -desired_torque) <= safety_max_int(last, -last));
@@ -140,7 +153,7 @@ static bool fca_atlantis_tx_hook(const CANPacket_t *msg) {
       safety.fca_atlantis_winddown_torque = desired_torque;
       safety.fca_atlantis_in_winddown = true;
     } else {
-      if (safety.controls_allowed && safety.fca_atlantis_in_winddown) {
+      if (fca_atlantis_lat_allowed() && safety.fca_atlantis_in_winddown) {
         // Re-engaging mid-winddown: the rate limits continue from the last winddown torque. The falling limit caps
         // it, so this can't carry torque over from a winddown that has already ended.
         int limit = fca_atlantis_winddown_limit(ts);
@@ -152,7 +165,7 @@ static bool fca_atlantis_tx_hook(const CANPacket_t *msg) {
       safety.fca_atlantis_in_winddown = false;
 
       allowed = !steer_torque_cmd_checks(desired_torque, steer_req, FCA_ATLANTIS_STEERING_LIMITS);
-      if (safety.controls_allowed) {
+      if (fca_atlantis_lat_allowed()) {
         // the winddown starts from the last torque allowed while engaged; none after a violation
         safety.fca_atlantis_engaged_torque = allowed ? desired_torque : 0;
         safety.fca_atlantis_winddown_torque = safety.fca_atlantis_engaged_torque;
