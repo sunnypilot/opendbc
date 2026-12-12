@@ -14,7 +14,7 @@ from opendbc.car.interfaces import CarControllerBase
 from opendbc.sunnypilot.car.hyundai.ccnc import CcncCarController
 from opendbc.sunnypilot.car.hyundai.escc import EsccCarController
 from opendbc.sunnypilot.car.hyundai.icbm import IntelligentCruiseButtonManagementInterface
-from opendbc.sunnypilot.car.hyundai.interceptors.adas_drv_interceptor import AdasDrvEcuInterceptorCarController
+from opendbc.sunnypilot.car.hyundai.interceptors.adas_drv_interceptor import AdasDrvEcuInterceptorCarController, adas_drv_lead_slots
 from opendbc.sunnypilot.car.hyundai.lfa_alt import LFA_ALT_ANGLE_LIMITS, create_lfa_alt
 from opendbc.sunnypilot.car.hyundai.longitudinal.controller import LongitudinalController
 from opendbc.sunnypilot.car.hyundai.lead_data_ext import LeadDataCarController
@@ -312,7 +312,10 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
       if self.adas_drv_intercepted:
         can_sends.append(self.interceptor.create_lfahda_cluster(self.packer, self.CAN, CS.msg_1e0, CC.enabled, self.lfa_icon))
         if CS.adas_drv_1ea:
-          can_sends.append(self.interceptor.create_adrv_0x1ea(self.CAN, CS.adas_drv_1ea, CS.adas_drv_lc_usm, CC.latActive))
+          if self.CP.openpilotLongitudinalControl:
+            self.update_lead_handover(*adas_drv_lead_slots(CS.adas_drv_scc, CS.adas_drv_1ea), 5 * DT_CTRL)
+          can_sends.append(self.interceptor.create_adrv_0x1ea(self.CAN, CS.adas_drv_1ea, CS.adas_drv_lc_usm, CC.latActive,
+                                                              self.lead_hidden_slot))
       else:
         can_sends.append(hyundaicanfd.create_lfahda_cluster(self.packer, self.CAN, CC.enabled, self.lfa_icon))
 

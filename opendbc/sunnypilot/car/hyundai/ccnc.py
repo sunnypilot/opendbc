@@ -108,15 +108,28 @@ def create_ccnc_0x161(packer, CAN, frame, msg_161, enabled, lat_active, paused, 
   return packer.make_can_msg("CCNC_0x161", CAN.ECAN, values)
 
 
-def create_ccnc_0x162(packer, CAN, msg_162, enabled, long_enabled, main_cruise_enabled, gas_override, lead_data):
+# side slot laterals are unsigned, the lead's is positive right
+CCNC_SIDE_SLOTS = {"LEAD_LEFT": -1, "LEAD_RIGHT": 1}
+
+
+def ccnc_lead_slots(msg_162) -> tuple[tuple[float, float] | None, dict[str, tuple[float, float]]]:
+  ecu_lead = (msg_162["LEAD_DISTANCE"], msg_162["LEAD_LATERAL"]) if msg_162.get("LEAD") else None
+  side_slots = {slot: (msg_162[f"{slot}_DISTANCE"], sign * msg_162[f"{slot}_LATERAL"])
+                for slot, sign in CCNC_SIDE_SLOTS.items() if msg_162.get(slot)}
+  return ecu_lead, side_slots
+
+
+def create_ccnc_0x162(packer, CAN, msg_162, enabled, long_enabled, main_cruise_enabled, gas_override, lead_data, hidden_slot=None):
   values = {k: v for k, v in msg_162.items() if k != "COUNTER"}
 
   if long_enabled:
     values.update({
       "LEAD": lead_state(enabled, gas_override, main_cruise_enabled, lead_data),
       "LEAD_DISTANCE": lead_data.lead_distance,
-      "LEAD_LATERAL": 0,
+      "LEAD_LATERAL": lead_data.lead_lateral,
     })
+    if hidden_slot is not None:
+      values.update({hidden_slot: 0, f"{hidden_slot}_DISTANCE": 0, f"{hidden_slot}_LATERAL": 0})
 
   return packer.make_can_msg("CCNC_0x162", CAN.ECAN, values)
 
@@ -216,6 +229,9 @@ class CcncCarController:
         self.buttons_counter = (self.buttons_counter + 1) % 15  # stock counts 0-14
 
     if self.frame % 5 == 0:
+      if self.CP.openpilotLongitudinalControl:
+        self.update_lead_handover(*ccnc_lead_slots(CS.msg_162), 5 * DT_CTRL)
+
       lat_active = self.mads.lat_active if self.mads.enable_mads else CC.enabled
       paused = self.mads.enable_mads and self.mads.paused
       set_speed = self._get_set_speed(CS.out.vCruiseCluster, CS.is_metric)
@@ -225,6 +241,6 @@ class CcncCarController:
                                          CC.hudControl, set_speed, self.lead_data,
                                          self.frame - self.distance_bar_frame < 400, self.ccnc_interceptor))
       can_sends.append(create_ccnc_0x162(self.packer, self.CAN, CS.msg_162, CC.enabled, self.CP.openpilotLongitudinalControl,
-                                         CS.main_cruise_enabled, CC.cruiseControl.override, self.lead_data))
+                                         CS.main_cruise_enabled, CC.cruiseControl.override, self.lead_data, self.lead_hidden_slot))
 
     return can_sends

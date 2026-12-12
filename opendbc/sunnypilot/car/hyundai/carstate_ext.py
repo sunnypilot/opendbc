@@ -54,6 +54,7 @@ class CarStateExt:
     self.lfa_alt = {}
     self.adas_drv_lfa = {}
     self.adas_drv_1ea = b""
+    self.adas_drv_scc = {}
     self.adas_drv_lc_usm = 2
     self.adas_drv_intercepted = bool(CP_SP.flags & HyundaiFlagsSP.ADAS_ECU_INTERCEPTOR and CP.flags & HyundaiFlags.CANFD_LKA_STEER_MSG)
     self.adas_drv_angle = bool(CP_SP.flags & HyundaiFlagsSP.CANFD_ANGLE_STEERING)
@@ -147,6 +148,9 @@ class CarStateExt:
       lc_usm = (self.adas_drv_1ea[3] >> 2) & 0x7 if self.adas_drv_1ea else LC_FUNC_ERROR
       if lc_usm != LC_FUNC_ERROR:
         self.adas_drv_lc_usm = lc_usm
+      # with our longitudinal the interceptor diverts the ADAS ECU's own SCC_CONTROL to A-CAN
+      if self.CP.openpilotLongitudinalControl:
+        self.adas_drv_scc = copy.copy(can_parsers[Bus.adas].vl["SCC_CONTROL"])
 
     if self.adas_drv_intercepted:
       self.lkas = copy.copy(cp_cam.vl["LKAS_ALT" if self.CP.flags & HyundaiFlags.CANFD_LKA_STEER_MSG_ALT else "LKAS"])
@@ -191,6 +195,8 @@ class CarStateExt:
     elif CP.flags & HyundaiFlags.CANFD_LKA_STEER_MSG and CP_SP.flags & HyundaiFlagsSP.ADAS_ECU_INTERCEPTOR:
       acan += ["LFAHDA_CLUSTER", "ADRV_0x1ea"]
       ecan.append("ADRV_0x1ea")
+      if CP.openpilotLongitudinalControl:
+        acan.append("SCC_CONTROL")
 
     if CP.flags & HyundaiFlags.CANFD_LKA_STEER_MSG and CP_SP.flags & HyundaiFlagsSP.ADAS_ECU_INTERCEPTOR:
       steer_msg = "LFA_ALT" if CP_SP.flags & HyundaiFlagsSP.CANFD_ANGLE_STEERING else "LFA"

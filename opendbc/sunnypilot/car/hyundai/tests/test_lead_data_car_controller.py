@@ -232,3 +232,88 @@ class TestCameraSccLeadHud(unittest.TestCase):
       for _ in range(ctrl.LEAD_HYSTERESIS_FRAMES):
         ctrl._update_object_gap(distance, 20.0)
       self.assertEqual(ctrl.object_gap, gap)
+
+
+class TestLeadHandover(unittest.TestCase):
+  DT = 0.05
+
+  def test_side_slot_taken_and_hidden(self):
+    from opendbc.sunnypilot.car.hyundai.lead_data_ext import LEAD_LATERAL_RATE, LeadHandover
+    h = LeadHandover()
+    slots = {"LEAD_LEFT": (41.0, -3.2), "LEAD_RIGHT": (70.0, 3.0)}
+    # the stock lead is further ahead, the cut-in car is still in its left slot
+    self.assertEqual(h.update(40.0, True, (60.0, 0.0), slots, self.DT), "LEAD_LEFT")
+    self.assertAlmostEqual(h.lateral, -3.2)
+    # stock hands it over: same car, its lead lateral slides to the lane center and ours follows at the rate limit
+    self.assertIsNone(h.update(40.0, True, (40.5, -3.2), {}, self.DT))
+    self.assertAlmostEqual(h.lateral, -3.2)
+    self.assertIsNone(h.update(40.0, True, (40.5, 0.0), {}, self.DT))
+    self.assertAlmostEqual(h.lateral, -3.2 + LEAD_LATERAL_RATE * self.DT)
+
+  def test_match_hysteresis(self):
+    from opendbc.sunnypilot.car.hyundai.lead_data_ext import LeadHandover
+    h = LeadHandover()
+    self.assertEqual(h.update(40.0, True, None, {"LEAD_RIGHT": (42.0, 3.0)}, self.DT), "LEAD_RIGHT")
+    # kept while within 5 m, a new match needs 3 m
+    self.assertEqual(h.update(40.0, True, None, {"LEAD_RIGHT": (44.0, 3.0)}, self.DT), "LEAD_RIGHT")
+    self.assertIsNone(h.update(40.0, True, None, {"LEAD_RIGHT": (46.0, 3.0)}, self.DT))
+    self.assertIsNone(h.update(40.0, True, None, {"LEAD_RIGHT": (44.0, 3.0)}, self.DT))
+
+  def test_no_match_slides_to_center_and_resets(self):
+    from opendbc.sunnypilot.car.hyundai.lead_data_ext import LEAD_LATERAL_RATE, LeadHandover
+    h = LeadHandover()
+    h.update(40.0, True, None, {"LEAD_RIGHT": (40.0, 3.0)}, self.DT)
+    h.update(40.0, True, None, {}, self.DT)
+    self.assertAlmostEqual(h.lateral, 3.0 - LEAD_LATERAL_RATE * self.DT)
+    h.update(40.0, False, None, {"LEAD_RIGHT": (40.0, 3.0)}, self.DT)
+    self.assertEqual((h.match, h.lateral), (None, 0.0))
+
+  def test_ccnc_0x162(self):
+    from opendbc.can import CANPacker, CANParser
+    from opendbc.car.hyundai.hyundaicanfd import CanBus
+    from opendbc.sunnypilot.car.hyundai.ccnc import ccnc_lead_slots, create_ccnc_0x162
+    packer = CANPacker("hyundai_canfd_generated")
+    CAN = CanBus(None, {0: {}, 1: {}, 2: {}})
+    parser = CANParser("hyundai_canfd_generated", [("CCNC_0x162", 20)], CAN.ECAN)
+    msg_162 = {s: 0 for s in packer.dbc.name_to_msg["CCNC_0x162"].sigs}
+    msg_162.update({"LEAD": 1, "LEAD_DISTANCE": 60.0, "LEAD_LATERAL": -0.4, "LEAD_LEFT": 1, "LEAD_LEFT_DISTANCE": 41.0,
+                    "LEAD_LEFT_LATERAL": 3.2, "LEAD_RIGHT": 1, "LEAD_RIGHT_DISTANCE": 70.0, "LEAD_RIGHT_LATERAL": 3.0})
+    ecu_lead, slots = ccnc_lead_slots(msg_162)
+    self.assertEqual(ecu_lead, (60.0, -0.4))
+    self.assertEqual(slots, {"LEAD_LEFT": (41.0, -3.2), "LEAD_RIGHT": (70.0, 3.0)})
+
+    lead = CanFdLeadData(3, 40.0, -1.0, True, lead_following=True, lead_lateral=-3.2)
+    parser.update([(0, [create_ccnc_0x162(packer, CAN, msg_162, True, True, True, False, lead, "LEAD_LEFT")])])
+    vl = parser.vl["CCNC_0x162"]
+    self.assertAlmostEqual(vl["LEAD_LATERAL"], -3.2, places=1)
+    self.assertEqual((vl["LEAD_LEFT"], vl["LEAD_LEFT_DISTANCE"], vl["LEAD_LEFT_LATERAL"]), (0, 0, 0))
+    self.assertEqual(vl["LEAD_RIGHT"], 1)
+
+  def test_type1_slots(self):
+    from opendbc.sunnypilot.car.hyundai.interceptors.adas_drv_interceptor import adas_drv_lead_slots, hide_adrv_1ea_slot
+    # 671dc883648885b0/00000143--d68cead6e8/8, the ADAS ECU's 0x1EA
+    dat = bytearray.fromhex("d0d1d81c0500c60022290b180100000000000000000000000000140000140a00")
+    _, slots = adas_drv_lead_slots({}, bytes(dat))
+    self.assertEqual(slots.keys(), {"FRONT_LEFT", "FRONT_RIGHT"})
+    self.assertAlmostEqual(slots["FRONT_LEFT"][0], 79.2, places=1)
+    self.assertAlmostEqual(slots["FRONT_LEFT"][1], -3.4, places=1)
+    self.assertAlmostEqual(slots["FRONT_RIGHT"][0], 35.7, places=1)
+    self.assertAlmostEqual(slots["FRONT_RIGHT"][1], 2.4, places=1)
+
+    hide_adrv_1ea_slot(dat, "FRONT_RIGHT")
+    _, slots = adas_drv_lead_slots({}, bytes(dat))
+    self.assertEqual(slots.keys(), {"FRONT_LEFT"})
+    self.assertEqual(dat[12] & 1, 0)
+    self.assertEqual(dat[26:], bytes.fromhex("140000140a00"))
+
+    # 00000143/3: the ADAS ECU's lead after a cut-in from the right, 1.0 m right
+    ecu_lead, _ = adas_drv_lead_slots({"ACC_ObjDist": 60.1, "SET_ME_TMP_64": 105}, b"")
+    self.assertAlmostEqual(ecu_lead[1], 1.0, places=1)
+    self.assertIsNone(adas_drv_lead_slots({"ACC_ObjDist": LEAD_DISTANCE_MAX, "SET_ME_TMP_64": 100}, b"")[0])
+
+  def test_scc_control_lateral(self):
+    from types import SimpleNamespace
+    from opendbc.sunnypilot.car.hyundai.lead_data_ext import canfd_lead_hud
+    hud = SimpleNamespace(leadDistanceBars=2)
+    self.assertEqual(canfd_lead_hud(True, False, True, hud, CanFdLeadData(3, 40.0, 0.0, True))["SET_ME_TMP_64"], 0x64)
+    self.assertEqual(canfd_lead_hud(True, False, True, hud, CanFdLeadData(3, 40.0, 0.0, True, lead_lateral=1.0))["SET_ME_TMP_64"], 105)

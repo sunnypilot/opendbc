@@ -7,6 +7,7 @@ from opendbc.car.hyundai.values import HyundaiFlags
 
 from opendbc.sunnypilot.car.hyundai.interceptors.ecu_interceptor import EcuInterceptorBase, \
   EcuInterceptorCarStateBase, EcuInterceptorCarControllerBase, EcuInterceptorRadarInterfaceBase
+from opendbc.sunnypilot.car.hyundai.lead_data_ext import LEAD_DISTANCE_MAX, SCC_LAT_POS_OFFSET, SCC_LAT_POS_SCALE
 from opendbc.sunnypilot.car.hyundai.values import HyundaiFlagsSP
 
 SAFETY_MODE_ADAS_SAFETY_HKG_ADAS_DRV_INTERCEPTOR = 5
@@ -16,6 +17,34 @@ LFA_PRESS_FRAMES = 2  # 20 ms
 LFA_PRESS_PERIOD = 50  # 0.5 s
 ADAS_DRV_161_TIMEOUT_FRAMES = 15  # 150 ms
 ADAS_DRV_RESUME_FRAMES = 2
+
+# 0x1EA front vehicle slots, little endian bit offsets: 13 bit distance and 8 bit unsigned lateral, both 0.1 m, then
+# status (1 or 4 with a car, 0 or 4 empty). (distance, lateral, status, lateral sign to positive right)
+ADRV_1EA_FRONT_SLOTS = {
+  "FRONT_LEFT": (46, 64, 72, -1),
+  "FRONT_RIGHT": (75, 88, 96, 1),
+}
+
+
+def adas_drv_lead_slots(scc_control, adrv_1ea: bytes) -> tuple[tuple[float, float] | None, dict[str, tuple[float, float]]]:
+  ecu_lead = None
+  if scc_control and scc_control["ACC_ObjDist"] < LEAD_DISTANCE_MAX:
+    ecu_lead = (scc_control["ACC_ObjDist"], scc_control["SET_ME_TMP_64"] * SCC_LAT_POS_SCALE + SCC_LAT_POS_OFFSET)
+
+  bits = int.from_bytes(adrv_1ea, "little")
+  side_slots = {}
+  for slot, (dist, lat, _, sign) in ADRV_1EA_FRONT_SLOTS.items():
+    distance = ((bits >> dist) & 0x1FFF) * 0.1
+    if distance > 0:
+      side_slots[slot] = (distance, sign * ((bits >> lat) & 0xFF) * 0.1)
+  return ecu_lead, side_slots
+
+
+def hide_adrv_1ea_slot(dat: bytearray, slot: str) -> None:
+  dist, lat, status, _ = ADRV_1EA_FRONT_SLOTS[slot]
+  bits = int.from_bytes(dat, "little")
+  bits &= ~((0x1FFF << dist) | (0xFF << lat) | (1 << status))
+  dat[:] = bits.to_bytes(len(dat), "little")
 
 
 class ActvACISta(IntEnum):
@@ -80,8 +109,10 @@ class AdasDrvEcuInterceptor(EcuInterceptorBase):
     values |= {"HDA_ICON": 1 if enabled else 0, "LFA_ICON": lfa_icon}
     return packer.make_can_msg("LFAHDA_CLUSTER", CAN.ECAN, values)
 
-  def create_adrv_0x1ea(self, CAN, adas_drv_1ea, lc_usm, lat_active):
+  def create_adrv_0x1ea(self, CAN, adas_drv_1ea, lc_usm, lat_active, hidden_slot=None):
     dat = bytearray(adas_drv_1ea)
+    if hidden_slot is not None:
+      hide_adrv_1ea_slot(dat, hidden_slot)
     dat[2] = self.adrv_1ea_counter
     dat[3] = (dat[3] & 0xE3) | (lc_usm << 2)
     dat[4] = (dat[4] & 0xF8) | int(lat_active)
