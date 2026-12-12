@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from opendbc.car import structs, DT_CTRL
-from opendbc.car.hyundai.values import CarControllerParams, HyundaiFlags
+from opendbc.car.hyundai.values import CarControllerParams
 from opendbc.sunnypilot.car.hyundai.longitudinal.config import SCC14Family
 from opendbc.sunnypilot.car.hyundai.longitudinal.helpers import get_car_config, jerk_limited_integrator
 from opendbc.sunnypilot.car.hyundai.values import HyundaiFlagsSP
@@ -34,7 +34,6 @@ ESC_BAND_LOWER_BP = [-2.5, -1.85, -1.25, -0.8, -0.45, -0.05, 0.05, 0.2, 0.45, 0.
 ESC_BAND_LOWER_V = [0.07, 0.155, 0.19, 0.16, 0.145, 0.145, 0.065, 0.07, 0.02, 0.0]
 ESC_BAND_UPPER_BP = [0.05, 0.2, 0.45, 0.8]
 ESC_BAND_UPPER_V = [0.0, 0.024, 0.063, 0.085]
-ESC_CANFD_BAND_PULL_AWAY = 1.0
 ISO_JERK_LOWER_BP = [5.0, 20.0]
 ISO_JERK_LOWER_V = [5.0, 2.5]
 
@@ -107,12 +106,6 @@ class LongitudinalController:
     upper_cap, lower_cap = self._jerk_caps(velocity, long_control_state)
     return min(upper, upper_cap), min(lower, lower_cap)
 
-  def _calculate_stepped_jerk(self, velocity: float, long_control_state: LongCtrlState) -> tuple[float, float]:
-    upper_accelerating, lower_accelerating, upper_braking, lower_braking = self.car_config.stepped_jerk
-    upper, lower = (upper_accelerating, lower_accelerating) if self.accel_last > 0.0 else (upper_braking, lower_braking)
-    upper_cap, lower_cap = self._jerk_caps(velocity, long_control_state)
-    return min(upper, upper_cap), min(lower, lower_cap)
-
   # the stock levels alone fall further behind a request than the radar does, which raises its own limit to catch up
   def _catch_up_jerk(self, upper: float, lower: float, velocity: float, long_control_state: LongCtrlState) -> tuple[float, float]:
     gap = self.accel_cmd - self.accel_last
@@ -130,9 +123,6 @@ class LongitudinalController:
       self.jerk_upper = self.jerk_lower = 0.0
     elif self.scc14 == SCC14Family.RATE:
       self.jerk_upper, self.jerk_lower = self._calculate_esc_jerk(CS.out.vEgo, long_control_state)
-    elif self.scc14 == SCC14Family.STEPPED:
-      levels = self._calculate_stepped_jerk(CS.out.vEgo, long_control_state)
-      self.jerk_upper, self.jerk_lower = self._catch_up_jerk(*levels, CS.out.vEgo, long_control_state)
     elif self.scc14 == SCC14Family.FIXED:
       self.jerk_upper, self.jerk_lower = self._catch_up_jerk(*self.car_config.scc14_jerk, CS.out.vEgo, long_control_state)
     else:
@@ -159,10 +149,7 @@ class LongitudinalController:
     self.comfort_band_upper = self.comfort_band_lower = 0.0
     if not self.enabled or not CC.longActive:
       return
-    if self.CP.flags & HyundaiFlags.CANFD:
-      if self._lead_within() and self.lead_one.vRel < ESC_CANFD_BAND_PULL_AWAY:
-        self.comfort_band_upper, self.comfort_band_lower = self.car_config.canfd_band
-    elif self.scc14 == SCC14Family.RATE and self._lead_within() and not self.stopping:
+    if self.scc14 == SCC14Family.RATE and self._lead_within() and not self.stopping:
       self.comfort_band_upper = float(np.interp(self.actual_accel, ESC_BAND_UPPER_BP, ESC_BAND_UPPER_V))
       self.comfort_band_lower = float(np.interp(self.actual_accel, ESC_BAND_LOWER_BP, ESC_BAND_LOWER_V))
 

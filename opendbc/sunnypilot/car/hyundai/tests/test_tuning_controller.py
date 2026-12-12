@@ -10,17 +10,16 @@ from dataclasses import dataclass, field
 from types import SimpleNamespace
 
 from opendbc.can import CANPacker
-from opendbc.can.dbc import DBC as DBC_PARSE
 from opendbc.car import Bus, structs
 from opendbc.car.hyundai.hyundaican import create_acc_commands
-from opendbc.car.hyundai.hyundaicanfd import create_acc_control
 from opendbc.car.hyundai.values import DBC, CAR, HyundaiFlags
-from opendbc.sunnypilot.car.hyundai.lead_data_ext import CanLeadData, CanFdLeadData
+from opendbc.sunnypilot.car.hyundai.lead_data_ext import CanLeadData
 from opendbc.sunnypilot.car.hyundai.longitudinal import controller as ctl
 from opendbc.sunnypilot.car.hyundai.longitudinal.config import SCC14Family
 from opendbc.sunnypilot.car.hyundai.longitudinal.controller import LongitudinalController
 from opendbc.sunnypilot.car.hyundai.longitudinal.helpers import get_longitudinal_tune
 from opendbc.sunnypilot.car.hyundai.values import HyundaiFlagsSP
+from opendbc.sunnypilot.car.interfaces import _initialize_custom_longitudinal_tuning
 
 LongCtrlState = structs.CarControl.Actuators.LongControlState
 
@@ -155,7 +154,7 @@ class TestLongitudinalTuning(ControllerTest):
     self.assertEqual(t.actual_accel, 0.0)
 
   def test_jerk_upper_floor_per_car(self):
-    for car, floor in (("KIA_NIRO_EV", 0.3), ("HYUNDAI_SONATA", 0.5), ("HYUNDAI_PALISADE", 1.0), ("GENESIS_GV80", 0.2)):
+    for car, floor in (("KIA_NIRO_EV", 0.3), ("HYUNDAI_SONATA", 0.5), ("HYUNDAI_PALISADE", 1.0)):
       self.drive(car)
       self.assertEqual(self.step(0.0).jerk_upper, floor)
 
@@ -217,25 +216,13 @@ class TestSCC14Families(ControllerTest):
       self.assertEqual(t.dec_cmd_act, car == "KIA_STINGER")
       self.assertFalse(self.step(-1.2).dec_cmd_act)
 
-  def test_stepped(self):
-    self.drive("HYUNDAI_TUCSON_4TH_GEN", cp_flags=HyundaiFlags.CANFD)
-    self.controller.accel_last = self.controller.actual_accel = 0.5
-    t = self.step(0.8)
-    self.assertEqual((t.jerk_upper, t.jerk_lower), (0.6, 1.7))
-    self.assertAlmostEqual(t.actual_accel, 0.5 + 0.6 * ctl.DT)
-    self.controller.accel_last = self.controller.actual_accel = -0.5
-    t = self.step(-1.0)
-    self.assertEqual((t.jerk_upper, t.jerk_lower), (1.2, 1.1))
-    self.assertAlmostEqual(t.actual_accel, -0.5 - 1.1 * ctl.DT)
-
   def test_catches_up(self):
-    for car in ("KIA_EV6", "HYUNDAI_CUSTIN_1ST_GEN"):
-      self.drive(car)
-      self.controller.accel_last = self.controller.actual_accel = -0.5
-      self.assertAlmostEqual(self.step(-1.5).jerk_lower, 1.0 / ctl.ESC_CLOSE_T_LOWER)
-      self.assertAlmostEqual(self.step(-4.0).jerk_lower, 5.0 - 2.5 * (15.0 - 5.0) / 15.0)
-      self.controller.accel_last = self.controller.actual_accel = -2.0
-      self.assertAlmostEqual(self.step(-0.2).jerk_upper, 1.8 / ctl.ESC_CLOSE_T_UPPER)
+    self.drive("HYUNDAI_CUSTIN_1ST_GEN")
+    self.controller.accel_last = self.controller.actual_accel = -0.5
+    self.assertAlmostEqual(self.step(-1.5).jerk_lower, 1.0 / ctl.ESC_CLOSE_T_LOWER)
+    self.assertAlmostEqual(self.step(-4.0).jerk_lower, 5.0 - 2.5 * (15.0 - 5.0) / 15.0)
+    self.controller.accel_last = self.controller.actual_accel = -2.0
+    self.assertAlmostEqual(self.step(-0.2).jerk_upper, 1.8 / ctl.ESC_CLOSE_T_UPPER)
 
   def test_packed(self):
     packer = CANPacker(DBC[CAR.KIA_NIRO_EV][Bus.pt])
@@ -251,37 +238,14 @@ class TestSCC14Families(ControllerTest):
       self.assertEqual((bool(scc12[0] & 0x2), scc12[2]), (act, 0))
 
 
-class TestCanFdBands(ControllerTest):
-  def test_level_per_car(self):
-    for car, bands in (("HYUNDAI_TUCSON_4TH_GEN", (0.1, 0.1)), ("GENESIS_G80_2ND_GEN_FL", (0.2, 0.2)), ("KIA_EV6", (0.0, 0.0))):
-      self.drive(car, cp_flags=HyundaiFlags.CANFD)
-      self.controller.lead_one = SimpleNamespace(status=True, dRel=30.0, vRel=-1.0)
-      for accel in (-1.5, 0.0, 1.0):
-        t = self.step(accel)
-        self.assertEqual((t.comfort_band_upper, t.comfort_band_lower), bands)
-
-  def test_no_lead_or_pulling_away(self):
-    self.drive("HYUNDAI_TUCSON_4TH_GEN", cp_flags=HyundaiFlags.CANFD)
-    for lead in (None, SimpleNamespace(status=False, dRel=30.0, vRel=0.0), SimpleNamespace(status=True, dRel=30.0, vRel=1.5)):
-      self.controller.lead_one = lead
-      t = self.step(-1.0)
-      self.assertEqual((t.comfort_band_upper, t.comfort_band_lower), (0.0, 0.0))
-
-  def test_standstill(self):
-    self.drive("HYUNDAI_TUCSON_4TH_GEN", cp_flags=HyundaiFlags.CANFD)
-    self.CS.out.vEgo = 0.0
-    self.controller.lead_one = SimpleNamespace(status=True, dRel=4.0, vRel=0.0)
-    t = self.step(-0.5, LongCtrlState.stopping)
-    self.assertEqual((t.stopping, t.comfort_band_lower), (True, 0.1))
-
-  def test_packed(self):
-    packer = CANPacker(DBC[CAR.HYUNDAI_IONIQ_6][Bus.pt])
-    sigs = DBC_PARSE('hyundai_canfd_generated').addr_to_msg[0x1A0].sigs
-    tuning = ctl.LongitudinalState(comfort_band_upper=0.04, comfort_band_lower=0.16)
-    _, dat, _ = create_acc_control(packer, SimpleNamespace(ECAN=0), True, 0.0, -1.0, False, False, 20, SimpleNamespace(leadDistanceBars=2),
-                                   CanFdLeadData(2, 30.0, -1.0, True), True, tuning)
-    self.assertAlmostEqual(sigs['ComfortBandUpper'].get_raw_value(dat) * 0.02, 0.04)
-    self.assertAlmostEqual(sigs['ComfortBandLower'].get_raw_value(dat) * 0.02, 0.16)
+class TestCanFdExcluded(unittest.TestCase):
+  def test_flag(self):
+    ci = SimpleNamespace(get_longitudinal_tuning_sp=lambda cp, cp_sp: cp_sp)
+    for cp_flags, expected in ((0, True), (HyundaiFlags.CANFD, False)):
+      cp = SimpleNamespace(brand="hyundai", flags=cp_flags)
+      cp_sp = structs.CarParamsSP()
+      _initialize_custom_longitudinal_tuning(ci, cp, cp_sp, {"HyundaiLongitudinalTuning": "1"})
+      self.assertEqual(bool(cp_sp.flags & HyundaiFlagsSP.LONG_TUNING), expected)
 
 
 if __name__ == "__main__":

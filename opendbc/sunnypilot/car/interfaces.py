@@ -122,7 +122,7 @@ def setup_interfaces(CI, CP: structs.CarParams, CP_SP: structs.CarParamsSP,
 def _initialize_custom_longitudinal_tuning(CI, CP: structs.CarParams, CP_SP: structs.CarParamsSP,
                                            params_dict: dict[str, str]) -> None:
 
-  if CP.brand == 'hyundai' and int(params_dict.get("HyundaiLongitudinalTuning", 0)) == 1:
+  if CP.brand == 'hyundai' and not CP.flags & HyundaiFlags.CANFD and int(params_dict.get("HyundaiLongitudinalTuning", 0)) == 1:
     CP_SP.flags |= HyundaiFlagsSP.LONG_TUNING.value
 
   _ = CI.get_longitudinal_tuning_sp(CP, CP_SP)
