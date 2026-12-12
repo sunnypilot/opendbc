@@ -87,16 +87,39 @@ class TestCameraSccLeadHud(unittest.TestCase):
     self.assertAlmostEqual(desired_follow_distance(0.0, 2), 6.0)
     self.assertEqual(desired_follow_distance(200.0, 2), 204.6)
 
-  def test_smoothing_camera_scc_only(self):
-    CP = structs.CarParams()
-    CP.flags = int(HyundaiFlags.CANFD | HyundaiFlags.CANFD_CAMERA_SCC)
-    lead = LeadDataCarController(CP)
-    self.assertTrue(lead.lead_distance_smooth)
-    self.assertEqual(lead.lead_data.lead_distance, 204.6)
+  def test_smoothing_all_canfd(self):
+    for flags in (HyundaiFlags.CANFD, HyundaiFlags.CANFD | HyundaiFlags.CANFD_CAMERA_SCC):
+      CP = structs.CarParams()
+      CP.flags = int(flags)
+      lead = LeadDataCarController(CP)
+      self.assertTrue(lead.lead_distance_smooth)
+      self.assertEqual(lead.lead_data.lead_distance, 204.6)
+    self.assertFalse(LeadDataCarController(make_carparams()).lead_distance_smooth)
 
+  def test_target_distance_rate_limited(self):
+    from types import SimpleNamespace
+    from opendbc.car import DT_CTRL
+    from opendbc.sunnypilot.car.hyundai.lead_data_ext import TARGET_DISTANCE_RATE
     CP = structs.CarParams()
     CP.flags = int(HyundaiFlags.CANFD)
-    self.assertFalse(LeadDataCarController(CP).lead_distance_smooth)
+    ctrl = LeadDataCarController(CP)
+
+    def step(enabled, bars, v_ego=20.0):
+      CC = SimpleNamespace(enabled=enabled, actuators=SimpleNamespace(accel=0.0), hudControl=SimpleNamespace(setSpeed=20.0, leadDistanceBars=bars))
+      ctrl.update_lead_data(make_carcontrolsp(), v_ego, CC)
+      return ctrl.lead_data.target_distance
+
+    self.assertEqual(step(False, 2), 204.6)
+    # shows and hides at once
+    self.assertAlmostEqual(step(True, 2), 35.0)
+    self.assertEqual(step(False, 2), 204.6)
+    self.assertAlmostEqual(step(True, 2), 35.0)
+    # 1.45 -> 1.25 s at 20 m/s: 4 m at 60 m/s
+    step_m = TARGET_DISTANCE_RATE * DT_CTRL
+    self.assertAlmostEqual(step(True, 1), 35.0 - step_m)
+    for _ in range(10):
+      step(True, 1)
+    self.assertAlmostEqual(ctrl.target_distance, 31.0)
 
   def test_camera_scc_acc_control(self):
     from opendbc.can import CANPacker, CANParser
@@ -108,14 +131,15 @@ class TestCameraSccLeadHud(unittest.TestCase):
     CAN = CanBus(None, {0: {}, 1: {}, 2: {}})
     parser = CANParser("hyundai_canfd_generated", [("SCC_CONTROL", 50)], CAN.ECAN)
 
-    def send(enabled, main_on, gas, lead):
-      msg = create_acc_control(packer, CAN, enabled, 0, 0, False, gas, 100, hud, lead, main_on, tuning, camera_scc=True, v_ego=20.0)
+    def send(enabled, main_on, gas, lead, camera_scc=True):
+      lead.target_distance = 35.0 if enabled else 204.6
+      msg = create_acc_control(packer, CAN, enabled, 0, 0, False, gas, 100, hud, lead, main_on, tuning, camera_scc=camera_scc)
       parser.update([(0, [msg])])
       return parser.vl["SCC_CONTROL"]
 
     # target 1.45 * 20 + 6 = 35 m; a closing lead inside it is being followed
     lead = CanFdLeadData(3, 30.3, -1.0, True, lead_following=True)
-    for enabled, main_on, gas, obj_sta, target, gap, bars in ((True, True, False, 2, 35.0, 3, 2), (False, True, False, 1, 204.6, 0, 0),
+    for enabled, main_on, gas, obj_sta, target, gap, bars in ((True, True, False, 2, 35.0, 3, 2), (False, True, False, 1, 204.6, 0, 4),
                                                              (True, True, True, 1, 35.0, 3, 2), (False, False, False, 0, 204.6, 0, 0)):
       vl = send(enabled, main_on, gas, lead)
       self.assertEqual(vl["SCC_ObjSta"], obj_sta)
@@ -129,6 +153,41 @@ class TestCameraSccLeadHud(unittest.TestCase):
     self.assertEqual(send(True, True, False, CanFdLeadData(5, 60.0, 1.0, True))["SCC_ObjSta"], 1)
     self.assertEqual(send(True, True, False, CanFdLeadData(0, 204.6, 0.0, False))["SCC_ObjSta"], 0)
 
+    # HDA2 and other non camera SCC: same line, icon and bars
+    vl = send(True, True, False, CanFdLeadData(3, 30.3, -1.0, True, lead_following=True), camera_scc=False)
+    self.assertEqual((vl["SCC_ObjSta"], vl["DISTANCE_SETTING"], vl["ObjGap"], vl["ZEROS_6"]), (2, 2, 0, 0))
+    self.assertAlmostEqual(vl["TARGET_DISTANCE"], 35.0, places=1)
+
+  def test_ccnc_lead_hud(self):
+    from opendbc.can import CANPacker
+    from opendbc.car.hyundai.hyundaicanfd import CanBus
+    from opendbc.sunnypilot.car.hyundai.ccnc import create_ccnc_0x161, create_ccnc_0x162
+    from types import SimpleNamespace
+    packer = CANPacker("hyundai_canfd_generated")
+    CAN = CanBus(None, {0: {}, 1: {}, 2: {}})
+    msg_161 = {s: 0 for s in packer.dbc.name_to_msg["CCNC_0x161"].sigs}
+    msg_162 = {s: 0 for s in packer.dbc.name_to_msg["CCNC_0x162"].sigs}
+    hud = SimpleNamespace(leadDistanceBars=2)
+    from opendbc.can import CANParser
+    parser = CANParser("hyundai_canfd_generated", [("CCNC_0x161", 20), ("CCNC_0x162", 20)], CAN.ECAN)
+
+    def send(enabled, main_on, lead):
+      msgs = [create_ccnc_0x161(packer, CAN, 0, msg_161, enabled, enabled, False, True, main_on, False, hud, 60, lead, False),
+              create_ccnc_0x162(packer, CAN, msg_162, enabled, True, main_on, False, lead)]
+      parser.update([(0, msgs)])
+      return parser.vl["CCNC_0x161"], parser.vl["CCNC_0x162"]
+
+    seen = CanFdLeadData(5, 60.0, 1.0, True, lead_following=False, target_distance=35.0)
+    v161, v162 = send(True, True, seen)
+    self.assertEqual((v161["DISTANCE_LEAD"], v162["LEAD"], v161["DISTANCE"]), (1, 1, 2))
+    self.assertAlmostEqual(v161["TARGET_DISTANCE"], 35.0, places=1)
+    self.assertAlmostEqual(v162["LEAD_DISTANCE"], 60.0, places=1)
+    followed = CanFdLeadData(3, 30.3, -1.0, True, lead_following=True, target_distance=35.0)
+    v161, v162 = send(True, True, followed)
+    self.assertEqual((v161["DISTANCE_LEAD"], v162["LEAD"]), (2, 2))
+    v161, v162 = send(False, True, CanFdLeadData(3, 30.3, -1.0, True))
+    self.assertEqual((v161["DISTANCE_LEAD"], v162["LEAD"], v161["DISTANCE"]), (1, 1, 4))
+
   def test_camera_scc_following_held(self):
     from types import SimpleNamespace
     CP = structs.CarParams()
@@ -136,7 +195,7 @@ class TestCameraSccLeadHud(unittest.TestCase):
     ctrl = LeadDataCarController(CP)
 
     def step(distance, rel_speed, accel):
-      CC = SimpleNamespace(actuators=SimpleNamespace(accel=accel), hudControl=SimpleNamespace(setSpeed=20.0, leadDistanceBars=2))
+      CC = SimpleNamespace(enabled=True, actuators=SimpleNamespace(accel=accel), hudControl=SimpleNamespace(setSpeed=20.0, leadDistanceBars=2))
       ctrl.update_lead_data(make_carcontrolsp(distance, rel_speed, True), 20.0, CC)
       return ctrl.lead_data.lead_following
 
