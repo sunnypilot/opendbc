@@ -5,13 +5,13 @@ This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
 
-import numpy as np
 from opendbc.can import CANPacker
 from opendbc.car import DT_CTRL, structs
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.crc import CRC8J1850, mk_crc8_fun
 from opendbc.car.hyundai.hyundaicanfd import CanBus
 from opendbc.car.hyundai.values import HyundaiFlags, Buttons
+from opendbc.sunnypilot.car.hyundai.lead_data_ext import LeadData, distance_bars, lead_state
 from opendbc.sunnypilot.car.hyundai.lfa_alt import mdps_aci_lv2_for_camera
 from opendbc.sunnypilot.car.hyundai.mads import MadsDataSP
 from opendbc.sunnypilot.car.hyundai.values import HyundaiFlagsSP
@@ -22,10 +22,6 @@ CANCEL_BUTTON_DELAY_FRAMES = 10  # 100 ms
 MAIN_PRESS_FRAMES = 12  # 120 ms
 OVERRIDE_BLINK_FRAMES = 100
 OVERRIDE_BLINK_ON_FRAMES = 60
-STOP_DISTANCE_BP = [0.0, 5.0]  # m/s
-STOP_DISTANCE_V = [3.5, 6.0]  # m
-T_FOLLOW = {1: 1.25, 2: 1.45, 3: 1.75}  # s
-TARGET_DISTANCE_MAX = 204.6  # m
 
 
 ADAS_DRV_ALERTS_2_KEEP = (7, 8, 9, 10, 14, 21)
@@ -62,7 +58,7 @@ def create_ccnc_mdps(packer, CAN, mdps, lfa_alt=None):
 
 
 def create_ccnc_0x161(packer, CAN, frame, msg_161, enabled, lat_active, paused, long_enabled, main_cruise_enabled, gas_override,
-                      hud_control, set_speed, v_ego, lead_visible, show_distance_bars, interceptor=False):
+                      hud_control, set_speed, lead_data, show_distance_bars, interceptor=False):
   values = {k: v for k, v in msg_161.items() if k != "COUNTER"}
 
   values.update({
@@ -91,10 +87,6 @@ def create_ccnc_0x161(packer, CAN, frame, msg_161, enabled, lat_active, paused, 
     hud_state = 2 if long_active else (3 if override_blink else 0) if enabled else 1 if main_cruise_enabled else 0
     spacing_state = 1 if long_active or (enabled and override_blink) else 0
 
-    t_follow = T_FOLLOW.get(hud_control.leadDistanceBars, 1.45)
-    stop_distance = float(np.interp(v_ego, STOP_DISTANCE_BP, STOP_DISTANCE_V))
-    target_distance = min(TARGET_DISTANCE_MAX, max(0.0, t_follow * v_ego + stop_distance))
-
     if enabled and show_distance_bars and not values["ALERTS_3"]:
       values["ALERTS_3"] = 6 + hud_control.leadDistanceBars
 
@@ -102,27 +94,27 @@ def create_ccnc_0x161(packer, CAN, frame, msg_161, enabled, lat_active, paused, 
       "SETSPEED": hud_state,
       "SETSPEED_HUD": hud_state,
       "SETSPEED_SPEED": set_speed if main_cruise_enabled else 255,
-      "DISTANCE": hud_control.leadDistanceBars if enabled else 4 if main_cruise_enabled else 0,
+      "DISTANCE": distance_bars(enabled, main_cruise_enabled, hud_control),
       "DISTANCE_SPACING": spacing_state,
-      "DISTANCE_LEAD": (2 if long_active else 1 if main_cruise_enabled else 0) if lead_visible else 0,
+      "DISTANCE_LEAD": lead_state(enabled, gas_override, main_cruise_enabled, lead_data),
       "DISTANCE_CAR": 2 if enabled else 1 if main_cruise_enabled else 0,
       "HDA_ICON": hud_state,
       "SLA_ICON": 0,
       "NAV_ICON": 0,
       "TARGET": spacing_state,
-      "TARGET_DISTANCE": target_distance if enabled else TARGET_DISTANCE_MAX,
+      "TARGET_DISTANCE": lead_data.target_distance,
     })
 
   return packer.make_can_msg("CCNC_0x161", CAN.ECAN, values)
 
 
-def create_ccnc_0x162(packer, CAN, msg_162, enabled, long_enabled, main_cruise_enabled, gas_override, lead_visible, lead_distance):
+def create_ccnc_0x162(packer, CAN, msg_162, enabled, long_enabled, main_cruise_enabled, gas_override, lead_data):
   values = {k: v for k, v in msg_162.items() if k != "COUNTER"}
 
   if long_enabled:
     values.update({
-      "LEAD": (2 if enabled and not gas_override else 1 if main_cruise_enabled else 0) if lead_visible else 0,
-      "LEAD_DISTANCE": min(TARGET_DISTANCE_MAX, max(0.0, lead_distance)) if lead_visible else TARGET_DISTANCE_MAX,
+      "LEAD": lead_state(enabled, gas_override, main_cruise_enabled, lead_data),
+      "LEAD_DISTANCE": lead_data.lead_distance,
       "LEAD_LATERAL": 0,
     })
 
@@ -161,9 +153,7 @@ class CcncCarController:
   packer: CANPacker
   frame: int
   mads: MadsDataSP
-  lead_one: structs.LeadData
-  lead_distance: float
-  lead_visible: bool
+  lead_data: LeadData
   cancel_counter: int
 
   def __init__(self, CP, CP_SP):
@@ -232,10 +222,9 @@ class CcncCarController:
 
       can_sends.append(create_ccnc_0x161(self.packer, self.CAN, self.frame, CS.msg_161, CC.enabled, lat_active, paused,
                                          self.CP.openpilotLongitudinalControl, CS.main_cruise_enabled, CC.cruiseControl.override,
-                                         CC.hudControl, set_speed, CS.out.vEgo, self.lead_visible,
+                                         CC.hudControl, set_speed, self.lead_data,
                                          self.frame - self.distance_bar_frame < 400, self.ccnc_interceptor))
       can_sends.append(create_ccnc_0x162(self.packer, self.CAN, CS.msg_162, CC.enabled, self.CP.openpilotLongitudinalControl,
-                                         CS.main_cruise_enabled, CC.cruiseControl.override, self.lead_visible,
-                                         self.lead_distance_filter.x))
+                                         CS.main_cruise_enabled, CC.cruiseControl.override, self.lead_data))
 
     return can_sends

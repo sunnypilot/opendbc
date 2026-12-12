@@ -929,11 +929,18 @@ class TestHyundaiCanfdLKASteeringInterceptorEV(TestHyundaiCanfdLKASteeringEV):
 # Tests longitudinal for ICE, hybrid, EV cars with LFA steering
 class TestHyundaiCanfdLFASteeringLongBase(hyundai_common.HyundaiLongitudinalBase, TestHyundaiCanfdLFASteeringBase):
 
-  FWD_BLACKLISTED_ADDRS = {2: [0x12a, 0x1e0, 0x1a0, 0x160]}
-
-  RELAY_MALFUNCTION_ADDRS = {0: (0x12A, 0x1E0, 0x1a0, 0x160)}  # LFA, LFAHDA_CLUSTER, SCC_CONTROL, ADRV_0x160
-
   DISABLED_ECU_UDS_MSG = (0x7D0, 0)
+
+  # camera SCC keeps its own ADRV_0x160 (AEB status)
+  @property
+  def FWD_BLACKLISTED_ADDRS(self):
+    adrv = [] if self.EXTRA_SAFETY_PARAM & HyundaiSafetyFlags.CAMERA_SCC else [0x160]
+    return {2: [0x12a, 0x1e0, 0x1a0, *adrv]}
+
+  @property
+  def RELAY_MALFUNCTION_ADDRS(self):
+    adrv = () if self.EXTRA_SAFETY_PARAM & HyundaiSafetyFlags.CAMERA_SCC else (0x160,)
+    return {0: (0x12A, 0x1E0, 0x1a0, *adrv)}  # LFA, LFAHDA_CLUSTER, SCC_CONTROL, ADRV_0x160
 
   @property
   def SAFETY_PARAM(self):
