@@ -35,6 +35,7 @@ LAYOUT_210 = RadarTrackLayout("hyundai_radar_210_21f_generated", range(0x210, 0x
 RADAR_TRACK_LAYOUTS: dict[str, tuple[RadarTrackLayout, ...]] = {
   CAR.GENESIS_GV80_2025: (LAYOUT_3A5,),
   CAR.HYUNDAI_IONIQ_5_PE: (LAYOUT_3A5,),
+  CAR.HYUNDAI_SONATA_2024: (LAYOUT_3A5,),
   CAR.HYUNDAI_TUCSON_4TH_GEN: (LAYOUT_210._replace(lat_sign=-1.0),),
   CAR.HYUNDAI_IONIQ_5: (LAYOUT_210, LAYOUT_3A5),  # 2022: 210, Ioniq 5 N: 3A5
 }
