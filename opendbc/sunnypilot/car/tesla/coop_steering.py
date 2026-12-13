@@ -12,7 +12,7 @@ from opendbc.car import DT_CTRL, rate_limit, structs
 from opendbc.car.lateral import apply_steer_angle_limits_vm
 from opendbc.car.tesla.values import CarControllerParams
 from opendbc.car.vehicle_model import VehicleModel
-from opendbc.sunnypilot.car.tesla.values import STEER_TORQUE_MAX_VALID, TeslaFlagsSP
+from opendbc.sunnypilot.car.tesla.values import STEER_DISENGAGE_THRESHOLD, TeslaFlagsSP
 
 DT_LAT_CTRL = DT_CTRL * CarControllerParams.STEER_STEP
 
@@ -82,6 +82,7 @@ class SteerRateLimiter:
 class CoopSteeringCarController:
   def __init__(self) -> None:
     self.coop_lat_active = False
+    self.coop_disengage_pending = False
     self.coop_apply_angle_last = 0.0
     self.coop_apply_angle_sat_last = 0.0
     self.coop_angle_override = 0.0
@@ -93,9 +94,11 @@ class CoopSteeringCarController:
       self.coop_lat_active = False
       return bool(cc_lat_active and CS.hands_on_level < 3)
 
+    disengage = self.coop_disengage_pending or CS.out.steeringDisengage
+    self.coop_disengage_pending = False
     # Wait until the override condition clears before steering.
     # Tesla angle signals are filtered - block engagement on high rate to avoid commanding a lagging value on entry.
-    self.coop_lat_active = bool(cc_lat_active and not CS.out.steeringDisengage and
+    self.coop_lat_active = bool(cc_lat_active and not disengage and
                                 (self.coop_lat_active or abs(CS.out.steeringRateDeg) < STEER_ENGAGE_MAX_RATE))
     return self.coop_lat_active
 
@@ -106,11 +109,12 @@ class CoopSteeringCarController:
 
   def update_override_angle(self, apply_angle_delta: float, driver_torque: float, v_ego: float, VM: VehicleModel) -> float:
     """Update coop_angle_override toward the driver torque target subject to torque-based rate limits."""
-    if not math.isfinite(driver_torque) or abs(driver_torque) > STEER_TORQUE_MAX_VALID:
+    # Larger values (including EPAS sentinels) must never add steering assist.
+    if not math.isfinite(driver_torque) or abs(driver_torque) > STEER_DISENGAGE_THRESHOLD:
       driver_torque = 0.0
 
     # Target angle
-    driver_torque_with_deadzone = apply_deadzone(driver_torque, STEER_OVERRIDE_MIN_TORQUE)
+    driver_torque_with_deadzone = apply_bounds(apply_deadzone(driver_torque, STEER_OVERRIDE_MIN_TORQUE), STEER_OVERRIDE_TORQUE_RANGE)
     torque_to_angle = get_override_torque_to_angle(v_ego, VM, STEER_OVERRIDE_MAX_LAT_ACCEL)
     angle_override_target = driver_torque_with_deadzone * torque_to_angle
     target_error = angle_override_target - self.coop_angle_override

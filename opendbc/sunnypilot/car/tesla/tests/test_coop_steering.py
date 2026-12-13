@@ -20,6 +20,7 @@ from opendbc.safety.tests.common import CANPackerSafety
 from opendbc.safety.tests.libsafety import libsafety_py
 from opendbc.sunnypilot.car.tesla.coop_steering import (
   DT_LAT_CTRL,
+  STEER_OVERRIDE_MAX_TORQUE,
   STEER_OVERRIDE_MIN_TORQUE,
   STEER_RESUME_RATE_LIMIT_RAMP_RATE,
   CoopSteeringCarController,
@@ -77,17 +78,41 @@ class TestTeslaCoopSteering(unittest.TestCase):
     for cp_sp, expected_over_thresh in ((self.CP_SP_OFF, False), (self.CP_SP_ON, True)):
       cs_inst = CarState(self.CP, cp_sp)
       parsers = CarState.get_can_parsers(self.CP, cp_sp)
-      for torque, should_disengage in (
-        (STEER_DISENGAGE_THRESHOLD, False),
-        (STEER_DISENGAGE_THRESHOLD + 0.05, expected_over_thresh),
-        (-STEER_DISENGAGE_THRESHOLD - 0.05, expected_over_thresh),
-        (20.44, False),  # raw 4094: UNDEFINABLE_DATA
-        (20.45, False),  # raw 4095: SNA
+      cs_inst.update(parsers)  # register EPAS before feeding the first sample
+      for samples, should_disengage in (
+        ([STEER_DISENGAGE_THRESHOLD], False),
+        ([-STEER_DISENGAGE_THRESHOLD], False),
+        ([5.01, 4.9], expected_over_thresh),
+        ([-5.01, -4.9], expected_over_thresh),
+        ([20.43], expected_over_thresh),  # last valid code
+        ([-20.50], expected_over_thresh),  # raw 0
+        ([20.44], False),  # raw 4094: UNDEFINABLE_DATA
+        ([20.45], False),  # raw 4095: SNA
       ):
-        pkt = packer.make_can_msg_safety("EPAS3S_sysStatus", 0, {"EPAS3S_torsionBarTorque": -torque})
-        parsers[Bus.party].update([(0, [(pkt.addr, bytes(pkt.data), pkt.bus)])])
+        frames = [packer.make_can_msg("EPAS3S_sysStatus", 0, {"EPAS3S_torsionBarTorque": torque}) for torque in samples]
+        parsers[Bus.party].update([(0, frames)])
         ret, _ = cs_inst.update(parsers)
-        self.assertEqual(ret.steeringDisengage, should_disengage, f"{cp_sp.flags=}, {torque=}")
+        self.assertAlmostEqual(ret.steeringTorque, -samples[-1], places=4)
+        self.assertEqual(ret.steeringDisengage, should_disengage, f"{cp_sp.flags=}, {samples=}")
+
+  def test_sna_does_not_trigger_driver_override(self):
+    cs = CarState(self.CP, self.CP_SP_ON)
+    parsers = CarState.get_can_parsers(self.CP, self.CP_SP_ON)
+    packer = CANPackerSafety(DBC[CAR.TESLA_MODEL_Y][Bus.party])
+    cs.update(parsers)
+    for hands in (0,) * 10 + (3,):
+      frame = packer.make_can_msg("EPAS3S_sysStatus", 0, {"EPAS3S_torsionBarTorque": 20.45, "EPAS3S_handsOnLevel": hands})
+      parsers[Bus.party].update([(0, [frame])])
+      ret, _ = cs.update(parsers)
+      self.assertFalse(ret.steeringPressed)
+      self.assertEqual(ret.steeringDisengage, hands == 3)
+
+  def test_override_saturates_before_disengage(self):
+    for sign in (-1, 1):
+      capped, strong = CoopSteeringCarController(), CoopSteeringCarController()
+      for _ in range(100):
+        reference = capped.update_override_angle(0.0, sign * STEER_OVERRIDE_MAX_TORQUE, 15.0, self.VM)
+        self.assertAlmostEqual(strong.update_override_angle(0.0, sign * 4.5, 15.0, self.VM), reference)
 
   def test_deadzone(self):
     for v_ego in (0.0, 5.0, 15.0, 30.0):
@@ -202,7 +227,7 @@ class TestTeslaCoopSteering(unittest.TestCase):
     dbc_names = DBC[CAR.TESLA_MODEL_Y]
     cc_inst = CarController(dbc_names, self.CP, self.CP_SP_ON)
     self.assertIsInstance(cc_inst, CoopSteeringCarController)
-    parser = CANParser(dbc_names[Bus.party], [], CANBUS.party)
+    parser = CANParser(dbc_names[Bus.party], [("DAS_steeringControl", 50)], CANBUS.party)
 
     CC_builder = structs.CarControl(latActive=True)
     CC_builder.actuators.steeringAngleDeg = 10.0
@@ -217,7 +242,7 @@ class TestTeslaCoopSteering(unittest.TestCase):
 
     # High steering rate on entry must block initial engagement
     cc_inst.frame = 2
-    cs_high_rate = FakeCarStateWrapper(out=make_cs(v_ego=10.0, steering_rate=50.0))
+    cs_high_rate = FakeCarStateWrapper(out=make_cs(v_ego=10.0, steering_rate=40.0))
     _, can_sends = cc_inst.update(CC, CC_SP, cs_high_rate, 0)
     parser.update([(0, [(addr, dat, bus) for addr, dat, bus in can_sends])])
     self.assertFalse(cc_inst.coop_lat_active)
@@ -238,6 +263,19 @@ class TestTeslaCoopSteering(unittest.TestCase):
     cc_inst.frame = 2
     cc_inst.update(CC, CC_SP, cs_fast_turn, 0)
     self.assertTrue(cc_inst.coop_lat_active)
+
+  def test_disengage_between_steering_frames(self):
+    dbc_names = DBC[CAR.TESLA_MODEL_Y]
+    cc = CarController(dbc_names, self.CP, self.CP_SP_ON)
+    parser = CANParser(dbc_names[Bus.party], [("DAS_steeringControl", 50)], CANBUS.party)
+    # A single-cycle crossing can clear before the next TX and before CC updates.
+    request = structs.CarControl(latActive=True).as_reader()
+    for frame in range(3):
+      cs = FakeCarStateWrapper(out=make_cs(steering_disengage=frame == 1))
+      _, sends = cc.update(request, structs.CarControlSP(), cs, 0)
+      parser.update([(0, sends)])
+      if frame != 1:
+        self.assertEqual(parser.vl["DAS_steeringControl"]["DAS_steeringControlType"], 1 if frame == 0 else 0)
 
   def test_closed_loop_no_oscillation_and_panda_safety_compliant(self):
     """Simulate Tesla EPAS (100ms delay) + human arm stiffness + real compiled libsafety across speeds."""

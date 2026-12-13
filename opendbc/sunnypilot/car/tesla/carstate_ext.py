@@ -11,7 +11,7 @@ from opendbc.can import CANDefine
 from opendbc.can.parser import CANParser
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.tesla.values import DBC, CANBUS
-from opendbc.sunnypilot.car.tesla.values import STEER_DISENGAGE_THRESHOLD, STEER_TORQUE_MAX_VALID, TeslaFlagsSP
+from opendbc.sunnypilot.car.tesla.values import STEER_DISENGAGE_THRESHOLD, TeslaFlagsSP
 
 ButtonType = structs.CarState.ButtonEvent.Type
 
@@ -24,6 +24,10 @@ class CarStateExt:
     self.CP_SP = CP_SP
 
     self.active_touch_points = 0
+
+  def valid_torsion_bar_torque(self, torque: float) -> bool:
+    # Check the DBC value before sign inversion. Raw codes 4094/4095 are UNDEFINABLE_DATA/SNA.
+    return not (self.CP_SP.flags & TeslaFlagsSP.COOP_STEERING) or -20.5 <= torque <= 20.43
 
   def update_ext(self, ret: structs.CarState, ret_sp: structs.CarStateSP, can_parsers: dict[StrEnum, CANParser]) -> None:
     if self.CP_SP.flags & TeslaFlagsSP.HAS_VEHICLE_BUS:
@@ -43,11 +47,16 @@ class CarStateExt:
       if finger_count is not None:
         ret.buttonEvents = [*create_button_events(self.active_touch_points, prev_active_touch_points,
                                                   {finger_count: ButtonType.lkas})]
-    if self.CP_SP.flags & TeslaFlagsSP.COOP_STEERING:
-      if STEER_DISENGAGE_THRESHOLD < abs(ret.steeringTorque) <= STEER_TORQUE_MAX_VALID:
-        ret.steeringDisengage = True
 
     cp_party = can_parsers[Bus.party]
+    if self.CP_SP.flags & TeslaFlagsSP.COOP_STEERING:
+      # A single update can drain multiple EPAS samples. Keep a threshold crossing
+      # even if the driver has already released by the last sample of the batch.
+      torques = cp_party.vl_all["EPAS3S_sysStatus"]["EPAS3S_torsionBarTorque"]
+      if not torques:
+        torques = [cp_party.vl["EPAS3S_sysStatus"]["EPAS3S_torsionBarTorque"]]
+      if any(abs(t) > STEER_DISENGAGE_THRESHOLD and self.valid_torsion_bar_torque(t) for t in torques):
+        ret.steeringDisengage = True
 
     cp_ap_party = can_parsers[Bus.ap_party]
 

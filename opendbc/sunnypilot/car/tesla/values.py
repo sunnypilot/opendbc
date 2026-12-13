@@ -31,5 +31,3 @@ class TeslaSafetyFlagsSP:
 
 # Instantaneous torsion-bar torque threshold for cooperative steering disengagement
 STEER_DISENGAGE_THRESHOLD = 5.0  # Nm
-# EPAS3S_torsionBarTorque raw 4094/4095 are UNDEFINABLE_DATA/SNA (+20.44..20.45 Nm)
-STEER_TORQUE_MAX_VALID = 20.0  # Nm
