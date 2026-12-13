@@ -113,10 +113,11 @@ class CoopSteeringCarController:
     if not math.isfinite(driver_torque) or abs(driver_torque) > STEER_DISENGAGE_THRESHOLD:
       driver_torque = 0.0
 
-    # Target angle
-    driver_torque_with_deadzone = apply_bounds(apply_deadzone(driver_torque, STEER_OVERRIDE_MIN_TORQUE), STEER_OVERRIDE_TORQUE_RANGE)
+    # Bound the target, but retain the measured input for the slew rate so
+    # a stronger opposing input can still slow an advancing upstream request.
+    driver_torque_with_deadzone = apply_deadzone(driver_torque, STEER_OVERRIDE_MIN_TORQUE)
     torque_to_angle = get_override_torque_to_angle(v_ego, VM, STEER_OVERRIDE_MAX_LAT_ACCEL)
-    angle_override_target = driver_torque_with_deadzone * torque_to_angle
+    angle_override_target = apply_bounds(driver_torque_with_deadzone, STEER_OVERRIDE_TORQUE_RANGE) * torque_to_angle
     target_error = angle_override_target - self.coop_angle_override
 
     # Holding torque for centering and driving steering override rate determination
@@ -144,20 +145,6 @@ class CoopSteeringCarController:
       sat_error = apply_bounds(sat_error, abs(self.coop_angle_override))
       self.coop_angle_override -= sat_error
 
-  def resume_steer_desired_rate_limit(self, lat_active: bool, apply_angle: float) -> float:
-    """Limit steering wheel acceleration when engaging or resuming steering."""
-    if not lat_active:
-      # Reset and bypass
-      self.coop_resume_rate_limiter_delta.reset(0.0)
-      self.coop_resume_rate_limiter.reset(apply_angle)
-      return apply_angle
-
-    angle_rate_delta_lim = self.coop_resume_rate_limiter_delta.update(
-      CarControllerParams.ANGLE_LIMITS.MAX_ANGLE_RATE,
-      STEER_RESUME_RATE_LIMIT_RAMP_RATE * DT_LAT_CTRL**2,
-    )
-    return self.coop_resume_rate_limiter.update(apply_angle, angle_rate_delta_lim)
-
   def update_coop_steering(self, apply_angle: float, lat_active: bool, CP_SP: structs.CarParamsSP,
                            CS: structs.CarState, VM: VehicleModel) -> float:
     if not (CP_SP.flags & TeslaFlagsSP.COOP_STEERING.value) or not lat_active:
@@ -166,12 +153,18 @@ class CoopSteeringCarController:
       self.reset_override_state(apply_angle)
       return apply_angle
 
+    # Keep the upstream request inside the entry ramp too. Otherwise a large
+    # request can hide opposing driver input until the ramp catches up.
+    delta_limit = self.coop_resume_rate_limiter_delta.update(
+      CarControllerParams.ANGLE_LIMITS.MAX_ANGLE_RATE, STEER_RESUME_RATE_LIMIT_RAMP_RATE * DT_LAT_CTRL**2,
+    )
+    apply_angle = rate_limit(apply_angle, self.coop_apply_angle_last, -delta_limit, delta_limit)
     apply_angle_delta = apply_angle - self.coop_apply_angle_last
     self.coop_apply_angle_last = apply_angle
     apply_angle += self.update_override_angle(apply_angle_delta, CS.steeringTorque, CS.vEgo, VM)
 
     # Avoid sudden rotation on engagement (applied to combined command)
-    apply_angle_ramped = self.resume_steer_desired_rate_limit(lat_active, apply_angle)
+    apply_angle_ramped = self.coop_resume_rate_limiter.update(apply_angle, delta_limit)
 
     # Final rate limit matching panda safety
     self.coop_apply_angle_sat_last = apply_steer_angle_limits_vm(

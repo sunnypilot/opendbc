@@ -107,12 +107,13 @@ class TestTeslaCoopSteering(unittest.TestCase):
       self.assertFalse(ret.steeringPressed)
       self.assertEqual(ret.steeringDisengage, hands == 3)
 
-  def test_override_saturates_before_disengage(self):
+  def test_override_target_saturates_before_disengage(self):
     for sign in (-1, 1):
       capped, strong = CoopSteeringCarController(), CoopSteeringCarController()
       for _ in range(100):
         reference = capped.update_override_angle(0.0, sign * STEER_OVERRIDE_MAX_TORQUE, 15.0, self.VM)
-        self.assertAlmostEqual(strong.update_override_angle(0.0, sign * 4.5, 15.0, self.VM), reference)
+        angle = strong.update_override_angle(0.0, sign * 4.5, 15.0, self.VM)
+      self.assertAlmostEqual(angle, reference, places=4)
 
   def test_deadzone(self):
     for v_ego in (0.0, 5.0, 15.0, 30.0):
@@ -213,6 +214,23 @@ class TestTeslaCoopSteering(unittest.TestCase):
     angle2 = ctrl.update_coop_steering(0.0, True, self.CP_SP_ON, cs_torque, self.VM)
     self.assertAlmostEqual(angle2, 3 * expected_first_step, places=5)
     self.assertAlmostEqual(ctrl.coop_angle_override, angle2, places=5)
+
+  def test_opposing_input_during_entry_ramp(self):
+    # A large, already rate-limited upstream request can run ahead of the ramp.
+    # Opposing torque should still influence the combined command before disengagement.
+    for sign in (-1, 1):
+      neutral, opposing = CoopSteeringCarController(), CoopSteeringCarController()
+      last = 0.0
+      for step in range(1, 21):
+        request = sign * 5.0 * step
+        base = neutral.update_coop_steering(request, True, self.CP_SP_ON, make_cs(v_ego=1.6), self.VM)
+        torque = -sign * 1.5 if step > 10 else 0.0
+        cs = make_cs(v_ego=1.6, steering_torque=torque)
+        angle = opposing.update_coop_steering(request, True, self.CP_SP_ON, cs, self.VM)
+        self.assertLessEqual(abs(angle - last), step * STEER_RESUME_RATE_LIMIT_RAMP_RATE * DT_LAT_CTRL**2 + 1e-6)
+        if step > 10:
+          self.assertLess(sign * angle, sign * base)
+        last = angle
 
   def test_invalid_and_sna_torque_ignored(self):
     ctrl = CoopSteeringCarController()
