@@ -516,6 +516,64 @@ class TestHyundaiCanfdLFASteeringAltButtons(TestHyundaiCanfdLFASteeringAltButton
   pass
 
 
+class TestHyundaiCanfdLFASteeringAccelCounter7BitBase(TestHyundaiCanfdLFASteeringAltButtonsBase):
+  # Kia EV5: the ACCELERATOR counter steps by 2 over odd values, so safety reads it as a 7-bit counter
+  GAS_MSG = ("ACCELERATOR", "ACCELERATOR_PEDAL")
+  SCC_BUS = 2
+  EXTRA_SAFETY_PARAM = HyundaiSafetyFlags.EV_GAS | HyundaiSafetyFlags.CAMERA_SCC
+
+  def setUp(self):
+    self.accel_counter = 0
+    super().setUp()
+
+  def _next_accel_values(self, values):
+    self.accel_counter = (self.accel_counter + 1) % 128
+    return {**(values or {}), "COUNTER": 2 * self.accel_counter + 1}
+
+  def _user_gas_msg(self, gas):
+    values = self._next_accel_values({"ACCELERATOR_PEDAL": gas})
+    return self.packer.make_can_msg_safety("ACCELERATOR", self.PT_BUS, values)
+
+  def _rx_check_msg(self, addr, bus, values=None):
+    if addr == 0x35:
+      values = self._next_accel_values(values)
+    return super()._rx_check_msg(addr, bus, values)
+
+
+class TestHyundaiCanfdLFASteeringButtons10B(TestHyundaiCanfdLFASteeringAccelCounter7BitBase):
+  # Kia EV5: cruise buttons on 0x10b, whose counter also steps by 2 over odd values
+  _safety_param_sp = HyundaiSafetyFlagsSP.CANFD_ACCEL_COUNTER_7BIT | HyundaiSafetyFlagsSP.CANFD_BUTTONS_10B
+
+  def setUp(self):
+    self.button_counter = 0
+    super().setUp()
+
+  def _next_button_values(self, values):
+    self.button_counter = (self.button_counter + 1) % 128
+    return {**(values or {}), "COUNTER": 2 * self.button_counter + 1}
+
+  def _button_msg(self, buttons, main_button=0, bus=1):
+    values = self._next_button_values({"CRUISE_BUTTONS": buttons, "ADAPTIVE_CRUISE_MAIN_BTN": main_button})
+    return self.packer.make_can_msg_safety("CRUISE_BUTTONS_EV5", self.PT_BUS, values)
+
+  def _lkas_button_msg(self, enabled):
+    values = self._next_button_values({"LDA_BTN": enabled})
+    return self.packer.make_can_msg_safety("CRUISE_BUTTONS_EV5", self.PT_BUS, values)
+
+  def _rx_check_msg(self, addr, bus, values=None):
+    if addr == 0x10b:
+      values = self._next_button_values(values)
+    return super()._rx_check_msg(addr, bus, values)
+
+  def test_alt_buttons_ignored(self):
+    # with the EV5 flag, presses on 0x1aa must not count as user interaction
+    self._rx(self._pcm_status_msg(False))
+    self._rx(self.packer.make_can_msg_safety("CRUISE_BUTTONS_ALT", self.PT_BUS, {"CRUISE_BUTTONS": 1}))
+    self.safety.set_controls_allowed(False)
+    self._rx(self._pcm_status_msg(True))
+    self.assertFalse(self.safety.get_controls_allowed())
+
+
 class TestHyundaiCanfdLKASteeringEV(TestHyundaiCanfdTorqueSteering):
 
   SAFETY_PARAM = HyundaiSafetyFlags.CANFD_LKA_STEER_MSG | HyundaiSafetyFlags.EV_GAS
@@ -795,6 +853,31 @@ class TestHyundaiCanfdLFASteeringLongAltButtons(TestHyundaiCanfdLFASteeringLongB
   def test_acc_cancel(self):
     # Alt buttons does not use SCC_CONTROL to cancel if longitudinal
     pass
+
+
+class TestHyundaiCanfdLFASteeringLongButtons10B(TestHyundaiCanfdLFASteeringLongBase, TestHyundaiCanfdLFASteeringButtons10B):
+  # Kia EV5 with alpha longitudinal: engages on 0x10b buttons, so 0x10b and the 7-bit ACCELERATOR counter stay rx checked
+
+  @property
+  def SAFETY_PARAM(self):
+    return HyundaiSafetyFlags.LONG | HyundaiSafetyFlags.CANFD_ALT_BUTTONS | self.EXTRA_SAFETY_PARAM
+
+  def setUp(self):
+    super().setUp()
+    # init_tests() clears the sunnypilot param, and the main button tests rebuild the hooks from it
+    self.safety.set_current_safety_param_sp(self._safety_param_sp)
+
+  def test_acc_cancel(self):
+    # Alt buttons does not use SCC_CONTROL to cancel if longitudinal
+    pass
+
+  def test_alt_buttons_ignored(self):
+    # with the EV5 flag, set and resume on 0x1aa must not enable controls
+    for button in (hyundai_common.Buttons.SET, hyundai_common.Buttons.RESUME):
+      self.safety.set_controls_allowed(False)
+      self._rx(self.packer.make_can_msg_safety("CRUISE_BUTTONS_ALT", self.PT_BUS, {"CRUISE_BUTTONS": button}))
+      self._rx(self.packer.make_can_msg_safety("CRUISE_BUTTONS_ALT", self.PT_BUS, {"CRUISE_BUTTONS": hyundai_common.Buttons.NONE}))
+      self.assertFalse(self.safety.get_controls_allowed())
 
 
 @parameterized_class(CAMERA_SCC_COMBOS)
