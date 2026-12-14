@@ -6,7 +6,8 @@ import numpy as np
 from opendbc.car.hyundai.carcontroller import ANGLE_SAFETY_BASELINE_MODEL
 from opendbc.car.hyundai.values import HyundaiSafetyFlags, CAR, CarControllerParams
 from opendbc.sunnypilot.car.hyundai.values import HyundaiSafetyFlagsSP
-from opendbc.sunnypilot.car.hyundai.values import ANGLE_MODEL_MASK, ANGLE_STEERING_MODEL_BY_CAR, encode_angle_model_id
+from opendbc.sunnypilot.car.hyundai.values import ANGLE_MODEL_MASK, ANGLE_STEERING_MODEL_BY_CAR, ANGLE_STEERING_MODEL_BY_DETECTED_CAR, \
+                                                  encode_angle_model_id, get_angle_model_id
 from opendbc.car.structs import CarParams
 from opendbc.car.vehicle_model import VehicleModel, calc_slip_factor
 import opendbc.safety.tests.common as common
@@ -151,7 +152,8 @@ class TestHyundaiCanfdAngleSteering(TestHyundaiCanfdBase, common.AngleSteeringSa
   ANGLE_ACTIVE_SIG = "LKAS_ANGLE_ACTIVE"
 
   PLATFORMS = {str(platform): platform for platform in CAR if
-               str(platform) in ANGLE_STEERING_MODEL_BY_CAR and not CarInterface.get_non_essential_params(str(platform)).dashcamOnly}
+               str(platform) in (ANGLE_STEERING_MODEL_BY_CAR | ANGLE_STEERING_MODEL_BY_DETECTED_CAR) and
+               not CarInterface.get_non_essential_params(str(platform)).dashcamOnly}
 
   # Angle control limits
   BASELINE_PANDA_ANGLE_LIMITS: AngleSteeringLimitsVM = AngleSteeringLimitsVM(
@@ -248,7 +250,7 @@ class TestHyundaiCanfdAngleSteering(TestHyundaiCanfdBase, common.AngleSteeringSa
   @parameterized("car_name", sorted(PLATFORMS))
   def test_lateral_jerk_limit(self, car_name):
     # car_name = ANGLE_SAFETY_BASELINE_MODEL
-    angle_model_id = ANGLE_STEERING_MODEL_BY_CAR.get(car_name, 0)
+    angle_model_id = get_angle_model_id(car_name)
     self._safety_param_sp = self.SAFETY_PARAM_SP | encode_angle_model_id(angle_model_id)
     self._reset_safety_hooks()
 
@@ -409,7 +411,7 @@ class TestHyundaiCanfdAngleSteering(TestHyundaiCanfdBase, common.AngleSteeringSa
     Ensures that the safety layer correctly extracts and assigns the expected
     angle steering model ID from the safety_param_sp bitmask for every supported platform.
     """
-    angle_model_id = ANGLE_STEERING_MODEL_BY_CAR.get(car_name, 0)
+    angle_model_id = get_angle_model_id(car_name)
     self._safety_param_sp = self.SAFETY_PARAM_SP | encode_angle_model_id(angle_model_id)
     self._reset_safety_hooks()
     self.assertEqual(self.safety.get_hyundai_angle_model_id(), angle_model_id)
@@ -419,7 +421,7 @@ class TestHyundaiCanfdAngleSteering(TestHyundaiCanfdBase, common.AngleSteeringSa
     Verifies that passing an unknown or out of bounds angle model ID
     via safety_param_sp safely defaults to the baseline fallback model (ID 0).
     """
-    model_count = len(ANGLE_STEERING_MODEL_BY_CAR)
+    model_count = len(ANGLE_STEERING_MODEL_BY_CAR) + len(ANGLE_STEERING_MODEL_BY_DETECTED_CAR)
     self._safety_param_sp = self.SAFETY_PARAM_SP | encode_angle_model_id(model_count + 1)
     self._reset_safety_hooks()
     self.assertEqual(self.safety.get_hyundai_angle_model_id(), 0)
