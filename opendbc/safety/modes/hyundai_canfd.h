@@ -28,8 +28,7 @@
   {0x1A0, (e_can), 32, .check_relay = (longitudinal)},  /* SCC_CONTROL */ \
 
 // *** Addresses checked in rx hook ***
-// EV, HYBRID: ACCELERATOR (0x35), ACCELERATOR_ALT (0x105)
-#define HYUNDAI_CANFD_GAS_ADDR_CHECK(pt_bus)                                                                            \
+#define HYUNDAI_CANFD_EV_HYBRID_GAS_ADDR_CHECK(pt_bus)                                                                  \
   {.msg = {{0x35, (pt_bus), 32, 100U, .max_counter = 0xffU, .ignore_quality_flag = true},                  \
            {0x105, (pt_bus), 32, 100U, .max_counter = 0xffU, .ignore_quality_flag = true}, { 0 }}},        \
 
@@ -291,7 +290,7 @@ static safety_config hyundai_canfd_init(uint16_t param) {
   if (safety_setup.hyundai_longitudinal) {
     if (safety_setup.hyundai_canfd_lka_steer_msg) {
       static const RxCheck hyundai_canfd_lka_steer_msg_long_rx_checks[] = {
-        HYUNDAI_CANFD_GAS_ADDR_CHECK(1)
+        HYUNDAI_CANFD_EV_HYBRID_GAS_ADDR_CHECK(1)
         HYUNDAI_CANFD_STD_BUTTONS_RX_CHECKS(1)
       };
 
@@ -309,7 +308,7 @@ static safety_config hyundai_canfd_init(uint16_t param) {
     } else {
       // Longitudinal checks for LFA steering
       static const RxCheck hyundai_canfd_long_rx_checks[] = {
-        HYUNDAI_CANFD_GAS_ADDR_CHECK(0)
+        HYUNDAI_CANFD_EV_HYBRID_GAS_ADDR_CHECK(0)
         HYUNDAI_CANFD_STD_BUTTONS_RX_CHECKS(0)
       };
 
@@ -319,7 +318,7 @@ static safety_config hyundai_canfd_init(uint16_t param) {
       };
 
       static const RxCheck hyundai_canfd_alt_buttons_long_rx_checks[] = {
-        HYUNDAI_CANFD_GAS_ADDR_CHECK(0)
+        HYUNDAI_CANFD_EV_HYBRID_GAS_ADDR_CHECK(0)
         HYUNDAI_CANFD_ALT_BUTTONS_RX_CHECKS(0)
       };
 
@@ -370,7 +369,7 @@ static safety_config hyundai_canfd_init(uint16_t param) {
       // *** LKA steering checks ***
       // E-CAN is on bus 1, SCC messages are sent on cars with ADRV ECU.
       static const RxCheck hyundai_canfd_lka_steer_msg_rx_checks[] = {
-        HYUNDAI_CANFD_GAS_ADDR_CHECK(1)
+        HYUNDAI_CANFD_EV_HYBRID_GAS_ADDR_CHECK(1)
         HYUNDAI_CANFD_STD_BUTTONS_RX_CHECKS(1)
         HYUNDAI_CANFD_SCC_ADDR_CHECK(1)
       };
@@ -382,7 +381,7 @@ static safety_config hyundai_canfd_init(uint16_t param) {
       };
 
       static const RxCheck hyundai_canfd_lka_steer_msg_alt_buttons_rx_checks[] = {
-        HYUNDAI_CANFD_GAS_ADDR_CHECK(1)
+        HYUNDAI_CANFD_EV_HYBRID_GAS_ADDR_CHECK(1)
         HYUNDAI_CANFD_ALT_BUTTONS_RX_CHECKS(1)
         HYUNDAI_CANFD_SCC_ADDR_CHECK(1)
       };
@@ -419,7 +418,7 @@ static safety_config hyundai_canfd_init(uint16_t param) {
     } else if (!safety_setup.hyundai_camera_scc) {
       // Radar sends SCC messages on these cars instead of camera
       static const RxCheck hyundai_canfd_radar_scc_rx_checks[] = {
-        HYUNDAI_CANFD_GAS_ADDR_CHECK(0)
+        HYUNDAI_CANFD_EV_HYBRID_GAS_ADDR_CHECK(0)
         HYUNDAI_CANFD_STD_BUTTONS_RX_CHECKS(0)
         HYUNDAI_CANFD_SCC_ADDR_CHECK(0)
       };
@@ -431,7 +430,7 @@ static safety_config hyundai_canfd_init(uint16_t param) {
       };
 
       static const RxCheck hyundai_canfd_alt_buttons_radar_scc_rx_checks[] = {
-        HYUNDAI_CANFD_GAS_ADDR_CHECK(0)
+        HYUNDAI_CANFD_EV_HYBRID_GAS_ADDR_CHECK(0)
         HYUNDAI_CANFD_ALT_BUTTONS_RX_CHECKS(0)
         HYUNDAI_CANFD_SCC_ADDR_CHECK(0)
       };
@@ -462,7 +461,7 @@ static safety_config hyundai_canfd_init(uint16_t param) {
       // Camera sends SCC messages on LFA steering cars.
       // Both button messages exist on some platforms, so we ensure we track the correct one using flag
       static const RxCheck hyundai_canfd_rx_checks[] = {
-        HYUNDAI_CANFD_GAS_ADDR_CHECK(0)
+        HYUNDAI_CANFD_EV_HYBRID_GAS_ADDR_CHECK(0)
         HYUNDAI_CANFD_STD_BUTTONS_RX_CHECKS(0)
         HYUNDAI_CANFD_SCC_ADDR_CHECK(2)
       };
@@ -474,7 +473,7 @@ static safety_config hyundai_canfd_init(uint16_t param) {
       };
 
       static const RxCheck hyundai_canfd_alt_buttons_rx_checks[] = {
-        HYUNDAI_CANFD_GAS_ADDR_CHECK(0)
+        HYUNDAI_CANFD_EV_HYBRID_GAS_ADDR_CHECK(0)
         HYUNDAI_CANFD_ALT_BUTTONS_RX_CHECKS(0)
         HYUNDAI_CANFD_SCC_ADDR_CHECK(2)
       };
