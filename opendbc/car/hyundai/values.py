@@ -583,7 +583,6 @@ class CAR(Platforms):
       HyundaiCarDocs("Kia Carnival (China only) 2023", car_parts=CarParts.common([CarHarness.hyundai_k])),
       HyundaiCarDocs("Kia Carnival Hybrid (with HDA II) 2025-26", "Highway Driving Assist II", car_parts=CarParts.common([CarHarness.hyundai_q])),
       HyundaiCarDocs("Kia Carnival (without HDA II) 2025-26", car_parts=CarParts.common([CarHarness.hyundai_k])),
-      HyundaiCarDocs("Kia Carnival Hybrid (without HDA II) 2026", car_parts=CarParts.common([CarHarness.hyundai_k])),
     ],
     CarSpecs(wheelbase=3.09, steerRatio=14.23),
     flags=HyundaiFlags.CANFD_RADAR_SCC,
