@@ -107,7 +107,7 @@ static void hyundai_canfd_rx_hook(const CANPacket_t *msg) {
   if (msg_matches(msg, 0x105U, pt_bus) && safety_setup.hyundai_hybrid_gas_signal) {
     safety.gas_pressed = ((msg->data[12] >> 7) | msg->data[13] | (msg->data[14] & 1U)) != 0U;
   }
-  if (msg_matches(msg, 0x100U, pt_bus) && !safety_setup.hyundai_ev_gas_signal && !safety_setup.hyundai_hybrid_gas_signal) {
+  if (msg_matches(msg, 0x100U, pt_bus)) {
     safety.gas_pressed = GET_BIT(msg, 176U);
   }
 
