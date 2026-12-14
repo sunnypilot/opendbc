@@ -33,4 +33,4 @@ class HyundaiFlagsSP(IntFlag):
   SPEED_LIMIT_AVAILABLE = 2 ** 9  # platforms with speed limit data available
   HAS_LKAS12 = 2 ** 10
   CCNC = 2 ** 11
-  RADAR_KEEPALIVE = 2 ** 15  # fill ADRV_0x51 on HDA II openpilot longitudinal (HyundaiRadarKeepAlive)
+  RADAR_KEEPALIVE = 2 ** 20  # fill ADRV_0x51 on HDA II openpilot longitudinal (HyundaiRadarKeepAlive)
