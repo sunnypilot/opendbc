@@ -37,6 +37,7 @@ class HyundaiAngleSteeringModel:
   KIA_SORENTO_HEV_4TH_LFA2 = 8
   GENESIS_GV70_E_2ND_GEN = 9
   HYUNDAI_AZERA_HEV_7TH = 10
+  KIA_CARNIVAL_4TH_GEN = 11
 
 
 # Mapping from CAR platform name → angle steering model ID.
@@ -54,6 +55,19 @@ ANGLE_STEERING_MODEL_BY_CAR: dict[str, int] = {
   "GENESIS_GV70_ELECTRIFIED_2ND_GEN":   HyundaiAngleSteeringModel.GENESIS_GV70_E_2ND_GEN,
   "HYUNDAI_AZERA_HEV_7TH_GEN":         HyundaiAngleSteeringModel.HYUNDAI_AZERA_HEV_7TH,
 }
+
+# Platforms that mix torque- and angle-steered model years (e.g. Carnival 2022-24 torque, 2025+ HDA II angle).
+# Angle steering is still detected from the fingerprint (LFA_ALT on CAN FD); these entries only pick the panda
+# vehicle model once it is detected. Do NOT add them to ANGLE_STEERING_MODEL_BY_CAR: membership there forces
+# angle steering on for every car of the platform.
+ANGLE_STEERING_MODEL_BY_DETECTED_CAR: dict[str, int] = {
+  "KIA_CARNIVAL_4TH_GEN":               HyundaiAngleSteeringModel.KIA_CARNIVAL_4TH_GEN,
+}
+
+
+def get_angle_model_id(candidate: str) -> int:
+  """Panda angle steering model ID for a platform, BASELINE (0) if it has no entry."""
+  return ANGLE_STEERING_MODEL_BY_CAR.get(candidate, ANGLE_STEERING_MODEL_BY_DETECTED_CAR.get(candidate, HyundaiAngleSteeringModel.BASELINE))
 
 
 def encode_angle_model_id(model_id: int) -> int:
