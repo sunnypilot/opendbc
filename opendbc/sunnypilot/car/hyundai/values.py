@@ -34,3 +34,5 @@ class HyundaiFlagsSP(IntFlag):
   HAS_LKAS12 = 2 ** 10
   CCNC = 2 ** 11
   RADAR_KEEPALIVE = 2 ** 15  # fill ADRV_0x51 on HDA II openpilot longitudinal (HyundaiRadarKeepAlive)
+  RADAR_TRACKS_210 = 2 ** 16  # the front radar's track list (0x210-0x21F, 32 B) is on its bus
+  RADAR_KEEPALIVE_TRACKS = 2 ** 17  # read those tracks as openpilot's radar, with RADAR_KEEPALIVE (HyundaiRadarKeepAliveTracks)

@@ -22,7 +22,8 @@ from opendbc.car.toyota.values import ToyotaFlags, ToyotaSafetyFlags
 from opendbc.car.volkswagen.values import VolkswagenFlags
 from opendbc.sunnypilot.car.hyundai.enable_radar_tracks import enable_radar_tracks as hyundai_enable_radar_tracks
 from opendbc.sunnypilot.car.hyundai.longitudinal.helpers import LongitudinalTuningType
-from opendbc.sunnypilot.car.hyundai.radar_keepalive import PARAM as RADAR_KEEPALIVE_PARAM, radar_keepalive_available
+from opendbc.sunnypilot.car.hyundai.radar_keepalive import PARAM as RADAR_KEEPALIVE_PARAM, TRACKS_PARAM as RADAR_KEEPALIVE_TRACKS_PARAM, \
+  radar_keepalive_available
 from opendbc.sunnypilot.car.hyundai.values import HyundaiFlagsSP
 from opendbc.sunnypilot.car.rivian.values import RivianFlagsSP
 from opendbc.sunnypilot.car.subaru.values_ext import SubaruFlagsSP, SubaruSafetyFlagsSP
@@ -124,9 +125,16 @@ def setup_interfaces(CI, CP: structs.CarParams, CP_SP: structs.CarParamsSP,
 
 
 def _initialize_hyundai_radar_keepalive(CP: structs.CarParams, CP_SP: structs.CarParamsSP, params_dict: dict[str, str]) -> None:
-  # experimental: fill ADRV_0x51 on HDA II openpilot longitudinal (see hyundai/radar_keepalive.py)
-  if radar_keepalive_available(CP) and int(params_dict.get(RADAR_KEEPALIVE_PARAM, 0)) == 1:
+  # experimental: fill ADRV_0x51 on HDA II openpilot longitudinal, and optionally read the front radar's tracks
+  # it brings back (see hyundai/radar_keepalive.py)
+  if not radar_keepalive_available(CP):
+    return
+  tracks = int(params_dict.get(RADAR_KEEPALIVE_TRACKS_PARAM, 0)) == 1 and bool(CP_SP.flags & HyundaiFlagsSP.RADAR_TRACKS_210)
+  if tracks or int(params_dict.get(RADAR_KEEPALIVE_PARAM, 0)) == 1:
     CP_SP.flags |= HyundaiFlagsSP.RADAR_KEEPALIVE.value
+  if tracks:
+    CP_SP.flags |= HyundaiFlagsSP.RADAR_KEEPALIVE_TRACKS.value
+    CP.radarUnavailable = False
 
 
 def _initialize_custom_longitudinal_tuning(CI, CP: structs.CarParams, CP_SP: structs.CarParamsSP,
