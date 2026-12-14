@@ -180,7 +180,7 @@ def create_resume_button(packer, stock_ccbuttons):
 
 
 def create_cam_engine_data(packer, stock_engine_data, show_standby: bool):
-  # EngineData to the camera; show_standby: ECM engaged shown as standby (driver cancelled)
+  # EngineData to the camera; show_standby: ECM engaged shown as standby (driver canceled)
   values = _copy(stock_engine_data)
   if show_standby and int(values["ACC_State_ECM"]) == EcmAccState.ENGAGED:
     values["ACC_State_ECM"] = EcmAccState.STANDBY

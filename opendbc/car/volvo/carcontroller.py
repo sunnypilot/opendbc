@@ -109,7 +109,7 @@ class CarController(CarControllerBase, IntelligentCruiseButtonManagementInterfac
       self._custom_acc_step = self._read_acc_step()
     CS._custom_acc_step = self._custom_acc_step
 
-    icbm_sends = IntelligentCruiseButtonManagementInterface.update(self, CC_SP, CS, self.packer, self.frame, self.last_button_frame)
+    icbm_sends = IntelligentCruiseButtonManagementInterface.update_icbm(self, CC_SP, CS, self.packer, self.frame, self.last_button_frame)
     if icbm_sends:
       CS._pending_delta = 0
       CS._icbm_suppress_frames = 25
@@ -372,13 +372,14 @@ class CarController(CarControllerBase, IntelligentCruiseButtonManagementInterfac
   def _relay_fsm4(self, CS):
     """FSM4 to the ECM: OP's brake on the camera's template, or the camera's own."""
     sends = []
+    tpl_fsm4 = self.tpl_fsm4 or {}  # always set while OP owns the ECM
     for stock_fsm4 in CS.stock_FSM4_frames:
       if not self.own:
         sends.append(create_fsm4(self.packer, stock_fsm4, self.accel))
         continue
       # b0 alternates 55/AA as the camera's, b1 F1 -> F9 stopping, no brake but OP's
       # Lead speed live from the camera (it still tracks the lead in standby), not the template's frozen one
-      fsm4 = {**self.tpl_fsm4, "Byte_0": stock_fsm4["Byte_0"], "ACC_LeadSpeed": stock_fsm4["ACC_LeadSpeed"],
+      fsm4 = {**tpl_fsm4, "Byte_0": stock_fsm4["Byte_0"], "ACC_LeadSpeed": stock_fsm4["ACC_LeadSpeed"],
               "ACC_BrakeRequest": 0, "ACC_Stopping": int(self.stopping),
               "Byte_5_b7": 1, "ACC_BrakeTarget": fsm4_brake_value(0., False) & 0x3FFF}
       # The car holds (or the driver's gas): brake request released, like the camera 50 ms after the hold

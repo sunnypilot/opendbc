@@ -19,7 +19,7 @@ class TestVolvoSafety(common.CarSafetyTest, common.AngleSteeringSafetyTest):
              [0x127, VOLVO_CAM_BUS], [0x325, VOLVO_CAM_BUS], [0x12A, VOLVO_CAM_BUS]]
   GAS_PRESSED_THRESHOLD = 99  # AccPedal raw (0.1 %): pressed from 100
   STANDSTILL_THRESHOLD = 35  # VehicleSpeed raw (0.01 km/h): moving from 36
-  RELAY_MALFUNCTION_ADDRS = {VOLVO_MAIN_BUS: [0x051, 0x262, 0x31A], VOLVO_CAM_BUS: [0x246, 0x220, 0x299, 0x1FF, 0x325, 0x12A, 0x127]}
+  RELAY_MALFUNCTION_ADDRS = {VOLVO_MAIN_BUS: (0x051, 0x262, 0x31A), VOLVO_CAM_BUS: (0x246, 0x220, 0x299, 0x1FF, 0x325, 0x12A, 0x127)}
   FWD_BLACKLISTED_ADDRS = {VOLVO_CAM_BUS: [0x051, 0x262, 0x31A], VOLVO_MAIN_BUS: [0x051, 0x246, 0x220, 0x299, 0x1FF, 0x325, 0x12A, 0x127]}
 
   # Angle control limits
@@ -49,10 +49,10 @@ class TestVolvoSafety(common.CarSafetyTest, common.AngleSteeringSafetyTest):
     common.CarSafetyTest._reset_safety_hooks(self)
     super().test_rx_checks_unused_msgs()
 
-  def _angle_cmd_msg(self, angle: float, enabled: bool):
-    # LKAAngleReq carries the signed angle the safety rate-limits. LKASteerDirection is the
-    # car's per-frame actuation gate (set here for realism) but is NOT used by the safety to
-    # decide engagement — it drops to NONE during the anti-windup pause while OP stays engaged.
+  def _angle_cmd_msg(self, angle: float, enabled: bool, increment_timer: bool = True):
+    # LKAAngleReq carries the signed angle the safety rate-limits. LKASteerDirection is the car's
+    # per-frame actuation gate: the safety refuses it without controls allowed, but while engaged
+    # it may drop to NONE (the anti-windup pause on a direction change). No real-time check here.
     direction = (2 if angle > 0 else 1) if enabled else 0
     values = {"LKAAngleReq": angle, "LKASteerDirection": direction}
     return self.packer.make_can_msg_safety("FSM2", VOLVO_MAIN_BUS, values)
@@ -218,6 +218,69 @@ class TestVolvoSafety(common.CarSafetyTest, common.AngleSteeringSafetyTest):
           expected = -1 if should_block else VOLVO_MAIN_BUS
           self.assertEqual(expected, result, f"{addr=:#x} {controls_allowed=} {gas_pressed=}")
 
+  def test_buttons_inverted_copy_counts_as_pressed(self):
+    # A button is pressed if its bit is set or its inverted copy is cleared
+    idle = {"ACCOnOffBtnInv": 1, "ACCResumeBtnInv": 1}
+    cancel_inv = {"ACCOnOffBtn": 0, "ACCOnOffBtnInv": 0, "ACCResumeBtnInv": 1}
+    resume_inv = {"ACCResumeBtn": 0, "ACCResumeBtnInv": 0, "ACCOnOffBtnInv": 1}
+    for engaged in (False, True):
+      self.safety.set_controls_allowed(False)
+      self._rx(self._pcm_status_msg(engaged))
+      self.assertTrue(self._tx(self.packer.make_can_msg_safety("CCButtons", VOLVO_MAIN_BUS, idle)))
+      self.assertEqual(engaged, self._tx(self.packer.make_can_msg_safety("CCButtons", VOLVO_MAIN_BUS, cancel_inv)))
+    for controls_allowed in (False, True):
+      self.safety.set_controls_allowed(controls_allowed)
+      self.assertEqual(controls_allowed, self._tx(self.packer.make_can_msg_safety("CCButtons", VOLVO_MAIN_BUS, resume_inv)))
+
+  def test_fsm0_other_bits_are_not_acc_enabled(self):
+    # Lead and ACC available beside ACC_Enabled: not an engagement
+    self._rx(self._pcm_status_msg(False))
+    values = {"ACC_Enabled": 0, "ACC_Available": 1, "ACC_FrontCar": 1}
+    self.assertTrue(self._tx(self.packer.make_can_msg_safety("FSM0", VOLVO_MAIN_BUS, values)))
+
+  def test_fsm4_other_bits_are_not_a_brake_request(self):
+    # Every brake target bit set, but no brake request
+    self.safety.set_controls_allowed(False)
+    values = {"ACC_BrakeRequest": 0, "ACC_BrakeTarget": 0x3FFF, "Byte_5_b7": 1, "Byte_7": 0xFF}
+    self.assertTrue(self._tx(self._cam_frame("FSM4", values, VOLVO_MAIN_BUS)))
+
+  def test_camera_frame_max_age(self):
+    hard = {"ACC_AccelerationRequest": -4.5, "ACC_Check": 0, "FrameKind": 0x81}
+    self.safety.set_controls_allowed(True)
+    self.safety.set_timer(1_000_000)
+    self._rx(self._cam_frame("FSM3", hard, VOLVO_CAM_BUS))
+    self.safety.set_timer(1_000_000 + 100_000)
+    self.assertTrue(self._tx(self._cam_frame("FSM3", hard, VOLVO_MAIN_BUS)))
+    self.safety.set_timer(1_000_000 + 100_001)
+    self.assertFalse(self._tx(self._cam_frame("FSM3", hard, VOLVO_MAIN_BUS)))
+
+  def test_camera_frames_keep_the_last_four(self):
+    # Five camera frames: the first one is overwritten, the other four may go back
+    frames = [{"ACC_AccelerationRequest": a, "ACC_Check": 0, "FrameKind": 0x81} for a in (-4.6, -4.4, -4.2, -4.0, -3.8)]
+    self.safety.set_controls_allowed(True)
+    self.safety.set_timer(1_000_000)
+    for f in frames:
+      self._rx(self._cam_frame("FSM3", f, VOLVO_CAM_BUS))
+    self.assertFalse(self._tx(self._cam_frame("FSM3", frames[0], VOLVO_MAIN_BUS)))
+    for f in frames[1:]:
+      self.assertTrue(self._tx(self._cam_frame("FSM3", f, VOLVO_MAIN_BUS)), f)
+
+  def test_angle_rate_direction_at_zero(self):
+    # At high speed the windup step (0.15 deg) is smaller than the unwind step (0.4 deg): from a positive angle
+    # rising is windup, from zero or below falling is unwind
+    self.safety.set_controls_allowed(True)
+    self._reset_speed_measurement(20.)
+    self._set_prev_desired_angle(0.01)
+    self.assertFalse(self._tx(self._angle_cmd_msg(0.28, True)))  # windup from +0.01: at most +0.16
+    self._set_prev_desired_angle(0.)
+    self.assertTrue(self._tx(self._angle_cmd_msg(-0.24, True)))  # unwind from 0: down to -0.41
+
+  def test_fwd_hook_other_camera_frames_pass(self):
+    # Only FSM1/FSM3 are held back while OP controls; other camera frames still reach the car
+    self.safety.set_controls_allowed(True)
+    self._rx(self._user_gas_msg(False))
+    self.assertEqual(VOLVO_MAIN_BUS, self.safety.safety_fwd_hook(VOLVO_CAM_BUS, 0x100))
+
   def test_lka_state_flip_is_a_mads_press(self):
     # Each LKA_State flip is one press; repeated frames are not, the first frame is only the reference (unknown)
     self.safety.set_safety_hooks(CarParams.SafetyModel.volvo, 0)
@@ -281,10 +344,10 @@ class TestVolvoSafety(common.CarSafetyTest, common.AngleSteeringSafetyTest):
     for controls_allowed in (True, False):
       self.safety.set_controls_allowed(controls_allowed)
 
-      for angle_meas in np.arange(-90, 91, 10):
+      for angle_meas in range(-90, 91, 10):
         self._reset_angle_measurement(angle_meas)
 
-        for angle_cmd in np.arange(-90, 91, 10):
+        for angle_cmd in range(-90, 91, 10):
           self._set_prev_desired_angle(angle_cmd)
 
           # engaged: angle (held at prev) is allowed; disengaged: only a zero angle with no steering request passes
