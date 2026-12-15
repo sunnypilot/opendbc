@@ -1,0 +1,227 @@
+"""
+Radar keep-alive for HDA II cars (CAN FD, LKA steering) on openpilot longitudinal. Experimental, off by default.
+
+openpilot longitudinal silences the ADAS Driving ECU (UDS, 0x730). One of the messages that ECU sends is ADRV_0x51 on the
+ADAS bus (A-CAN, 100 Hz): the car's gear and motion (speed, steering angle, yaw rate, turn radius) relayed to the front
+radar and camera. openpilot keeps sending ADRV_0x51 to keep the car happy, but empty. On a 2022 Kia EV6 the front radar
+then sends its track list (0x210-0x21F) empty on every drive; with the ECU on, 91% of its frames carry tracks. sunnypilot
+found the same ("the radar stops sending tracks without the ADAS ECU keeping it alive") and keeps radar tracks off
+whenever the ECU is silenced. This fills ADRV_0x51 the way the ECU does, to find out whether that is what the radar is
+missing.
+
+The values were read from the ECU on a 2022 Kia EV6 (see ADRV_0x51 in _hyundai_canfd_common.dbc). Even
+with the ECU on, the radar sends no tracks outside Drive: it starts ~0.7 s after the shift into Drive, which the ECU
+reports in GEAR_STATE. Yaw rate is the car's IMU (IMU_01_10ms) as is, steering angle and speed are carState's, the turn
+radius is speed over the IMU's yaw rate, and the status bytes that aren't understood are sent as the ECU sends them idle.
+
+With it, on the EV6's road test the radar sent tracks in 99-100% of Drive frames again. A second param,
+HyundaiRadarKeepAliveTracks, also reads them as openpilot's radar: sunnypilot's 0x210-0x21F layout (hyundai_radar_210_21f.py),
+checked on the EV6 against the ECU's own lead (distance 0.15-0.25 m, rel speed 0.05 m/s p50) and the camera's (lateral
+positive left). It changes how radard picks leads, so it is its own opt-in.
+"""
+import math
+
+from collections.abc import Callable
+from typing import NamedTuple
+
+from opendbc.can import CANParser
+from opendbc.can.dbc import SignalType
+from opendbc.car import DT_CTRL, structs
+from opendbc.car.common.filter_simple import FirstOrderFilter
+from opendbc.car.hyundai.hyundaicanfd import CanBus
+from opendbc.car.hyundai.values import HyundaiFlags
+from opendbc.sunnypilot.car.hyundai.values import HyundaiFlagsSP
+
+GearShifter = structs.CarState.GearShifter
+
+PARAM = "HyundaiRadarKeepAlive"
+TRACKS_PARAM = "HyundaiRadarKeepAliveTracks"  # also read the radar's tracks (implies the keep-alive)
+IMU_MSG = "IMU_01_10ms"
+IMU_STALE_FRAMES = 10  # CarState updates (100 Hz) without a new IMU frame before the yaw rate falls back to the steering
+# IMU_YawRtVal's invalid value (raw 0xFFFF; the valid range ends at 0xFFFE = 163.83 deg/s). IMU_YawSigSta is non-zero on a
+# yaw rate failure (bit 0) or while initializing (bit 1; on the EV6 the first ~0.5 s of most drives)
+IMU_YAW_RATE_INVALID = 163.835
+
+# GEAR_STATE: 0x09 in Drive, 0x08 in Park and Reverse (EV6 drives with the ECU on, sampled at 10 Hz: 99% of 50,298 Drive samples,
+# 100% of 7,865 P/R; 0x08 for ~0.5 s after a shift into Drive, 0x05 ~1% of Drive) and in Neutral (12 of 14 frames on six
+# segments, 0x04 the rest). The EV6 only has P/R/N/D; the other forward gears are taken as Drive, as the radar tracks only
+# with 0x09
+GEAR_STATE_DRIVE, GEAR_STATE_OTHER = 0x09, 0x08
+FORWARD_GEARS = (GearShifter.drive, GearShifter.sport, GearShifter.low, GearShifter.brake, GearShifter.eco,
+                 GearShifter.manumatic)
+# TURN_RADIUS (m, positive left): the ECU sends +-8191 driving straight, -8192 at a standstill, and never under 10 m
+TURN_RADIUS_MAX, TURN_RADIUS_STOPPED, TURN_RADIUS_MIN = 8191, -8192, 10
+TURN_RADIUS_STOPPED_SPEED = 0.05  # m/s; below it the ECU sends TURN_RADIUS_STOPPED (20 of 22 samples) even before standstill
+# low-pass on the yaw rate for TURN_RADIUS: of 0.2, 0.5 and 1 s and 0.1-0.3 deg/s deadbands, 0.5 s came closest to the ECU
+# (median curvature error 1.4e-4 /m vs 2.4e-4 unfiltered, over 33 segments)
+TURN_RADIUS_YAW_TAU = 0.5
+# three status bytes that vary together like a record of something; these are their idle values (Park 100%, Drive 60%)
+NEW_SIGNAL_2, NEW_SIGNAL_3, NEW_SIGNAL_4 = 0xFF, 0x00, 0xFF
+
+
+# the front radar's track list: 16 messages of two 16-byte slots (sunnypilot's hyundai_radar_210_21f.py), ~20 Hz on A-CAN
+RADAR_TRACKS_DBC = "hyundai_radar_210_21f_generated"
+RADAR_TRACK_ADDRS = range(0x210, 0x210 + 16)
+RADAR_TRACK_MSG_LEN = 32
+RADAR_TRACK_SLOTS = ("1_", "2_")
+RADAR_TRACK_SIGNALS = ("STATE_ALT", "LONG_DIST", "LAT_DIST", "REL_SPEED", "RCS")
+STATE_MEASURED, STATE_COASTED = 2, 3  # STATE_ALT: 0 empty, 1 tentative, 2 measured, 3 coasted (predicted)
+# a radar cycle's 16 messages come in a burst: each within 12 ms of its last, 0x21F (EV6 logs: p99 11 ms), cycles 50 ms apart
+# (p1 41; a message missed once is 40-66 ms old at the next 0x21F). A message read (checksum and counter good) within
+# RADAR_MSG_HOLD_NS is read as usual, so one missed once still gives its tracks: radard drops a track missing from a cycle,
+# its filter (vLeadK, aLeadK) with it, and they still hide their second returns. Older, its tracks are gone: no frozen
+# tracks for the parser's ~0.6 s timeout, nor old ones after a silence
+RADAR_MSG_HOLD_NS = 80_000_000
+# a car often makes a second track about a car length behind its rear (EV6 drives with the ECU on: in 16% of frames with a track on
+# the ADAS ECU's lead, another trailed it at the same rel speed and lateral position, offsets clustered at 3.5-5 m, p50
+# 4.2). radard can match the camera's lead to it and read the car ~4 m farther than it is, so it isn't published. It is much
+# weaker than the car: RCS p50 -14 vs 8, the car stronger in 96% of 1,116 pairs (difference p10 6.5, p50 22). Only a
+# measured track clearly stronger than one behind it hides it: never a real car behind a weak road marking or a coasted
+# (predicted) track
+TWIN_MAX_OFFSET, TWIN_MAX_DV, TWIN_MAX_DY, TWIN_MIN_RCS_DIFF = 6.0, 0.5, 1.0, 5  # m, m/s, m, RCS units
+
+
+def radar_keepalive_available(CP: structs.CarParams) -> bool:
+  """openpilot longitudinal on an HDA II car: the ADAS Driving ECU is silenced and openpilot sends ADRV_0x51."""
+  return bool(CP.brand == "hyundai" and CP.flags & HyundaiFlags.CANFD and CP.flags & HyundaiFlags.CANFD_LKA_STEER_MSG and
+              CP.openpilotLongitudinalControl)
+
+
+def radar_keepalive_enabled(CP_SP: structs.CarParamsSP) -> bool:
+  return bool(CP_SP.flags & HyundaiFlagsSP.RADAR_KEEPALIVE)
+
+
+def radar_keepalive_tracks_enabled(CP_SP: structs.CarParamsSP) -> bool:
+  return bool(CP_SP.flags & HyundaiFlagsSP.RADAR_KEEPALIVE_TRACKS)
+
+
+def radar_tracks_in_fingerprint(fingerprint: dict[int, dict[int, int]], bus: int) -> bool:
+  """All of the track list's messages, at their length, on the radar's bus. The radar sends them (empty) from power-on."""
+  return all(fingerprint.get(bus, {}).get(addr) == RADAR_TRACK_MSG_LEN for addr in RADAR_TRACK_ADDRS)
+
+
+def radar_tracks_can_parser(CP: structs.CarParams) -> CANParser:
+  cp = CANParser(RADAR_TRACKS_DBC, [(f"RADAR_TRACK_{addr:x}", 20) for addr in RADAR_TRACK_ADDRS], CanBus(CP).ACAN)
+  # decode only what's read (and the checksum and counter, which are checked): a frame carries ~30 signals per slot
+  keep = {slot + sig for slot in RADAR_TRACK_SLOTS for sig in RADAR_TRACK_SIGNALS}
+  for state in cp.message_states.values():
+    state.signals = [s for s in state.signals if s.name in keep or s.type != SignalType.DEFAULT]
+  return cp
+
+
+class TrackInfo(NamedTuple):
+  rcs: float
+  measured: bool
+
+
+def is_second_return(key: int, pts: dict[int, structs.RadarData.RadarPoint], info: dict[int, TrackInfo]) -> bool:
+  """A second return from a nearer track's object: up to TWIN_MAX_OFFSET behind a measured track with the same rel speed
+  and lateral, and clearly weaker than it."""
+  pt, rcs = pts[key], info[key].rcs
+  return any(info[k].measured and 0. < pt.dRel - o.dRel <= TWIN_MAX_OFFSET and abs(pt.vRel - o.vRel) <= TWIN_MAX_DV and
+             abs(pt.yRel - o.yRel) <= TWIN_MAX_DY and info[k].rcs >= rcs + TWIN_MIN_RCS_DIFF for k, o in pts.items() if k != key)
+
+
+def update_radar_tracks(rcp: CANParser, pts: dict[int, structs.RadarData.RadarPoint], info: dict[int, TrackInfo],
+                        new_track_id: Callable[[], int]) -> list[structs.RadarData.RadarPoint]:
+  """One point per slot while it holds a measured or coasted track; a slot that empties and fills again gets a new
+  trackId. On the EV6's drives with the ECU on no slot changed object while valid (1.57 M consecutive updates checked). Returns the
+  points to publish: all but second returns (kept in pts, so their trackIds stay)."""
+  now = rcp.ts_nanos[RADAR_TRACK_ADDRS[-1]]["1_STATE_ALT"]
+  for addr in RADAR_TRACK_ADDRS:
+    msg = rcp.vl[f"RADAR_TRACK_{addr:x}"]
+    age = now - rcp.ts_nanos[addr]["1_STATE_ALT"]
+    keys = [(addr - RADAR_TRACK_ADDRS[0]) * len(RADAR_TRACK_SLOTS) + i for i in range(len(RADAR_TRACK_SLOTS))]
+    if age > RADAR_MSG_HOLD_NS:
+      for k in keys:
+        pts.pop(k, None)
+        info.pop(k, None)
+      continue
+    for key, slot in zip(keys, RADAR_TRACK_SLOTS, strict=True):
+      state = msg[f"{slot}STATE_ALT"]
+      if state not in (STATE_MEASURED, STATE_COASTED):
+        pts.pop(key, None)
+        info.pop(key, None)
+        continue
+
+      pt = pts.get(key)
+      if pt is None:
+        pt = pts[key] = structs.RadarData.RadarPoint()
+        pt.trackId = new_track_id()
+      pt.dRel = msg[f"{slot}LONG_DIST"]
+      pt.yRel = msg[f"{slot}LAT_DIST"]  # positive left, as radard's yRel
+      pt.vRel = msg[f"{slot}REL_SPEED"]
+      # radard (StickyMatch) holds a lead's track only while the radar measures it, not while it predicts it (coasted).
+      # The schema keeps the flag only under `deprecated`: upstream stopped reading it; it still goes through radarTracks
+      pt.deprecated.measured = state == STATE_MEASURED
+      info[key] = TrackInfo(msg[f"{slot}RCS"], state == STATE_MEASURED)
+
+  return [pt for key, pt in pts.items() if not is_second_return(key, pts, info)]
+
+
+def kinematic_yaw_rate(CP: structs.CarParams, v_ego: float, steering_angle_deg: float, reverse: bool = False) -> float:
+  """deg/s from the steering angle, positive left: the fallback while the car's IMU isn't heard. v_ego is a speed (not
+  signed), so in reverse the yaw is turned around."""
+  curvature = math.tan(math.radians(steering_angle_deg) / CP.steerRatio) / CP.wheelbase
+  return math.degrees(abs(v_ego) * curvature) * (-1. if reverse else 1.)
+
+
+class ImuYawRate:
+  """The car's own yaw rate (IMU_01_10ms, E-CAN), or the steering estimate while it isn't coming in or the IMU flags it
+  failed or initializing; and a low-passed copy for the turn radius."""
+
+  def __init__(self):
+    self.last_ts = 0
+    self.last_counter = -1
+    self.stale = IMU_STALE_FRAMES
+    self.filtered = FirstOrderFilter(0., TURN_RADIUS_YAW_TAU, DT_CTRL)
+
+  def update(self, cp, CP: structs.CarParams, v_ego: float, steering_angle_deg: float, reverse: bool = False) -> float:
+    # a new frame, with a new alive counter: the IMU repeating one frame is as stale as one not heard (its CRC and counter
+    # aren't the parser's CHECKSUM and COUNTER, so it doesn't check them)
+    ts, counter = cp.ts_nanos[IMU_MSG]["IMU_YawRtVal"], cp.vl[IMU_MSG]["IMU_AlvCnt1Val"]
+    fresh = ts != self.last_ts and counter != self.last_counter
+    self.stale = 0 if fresh else min(self.stale + 1, IMU_STALE_FRAMES)
+    self.last_ts, self.last_counter = ts, counter
+    imu_yaw_rate = float(cp.vl[IMU_MSG]["IMU_YawRtVal"])
+    imu_valid = cp.vl[IMU_MSG]["IMU_YawSigSta"] == 0 and imu_yaw_rate < IMU_YAW_RATE_INVALID - 0.001
+    if ts == 0 or self.stale >= IMU_STALE_FRAMES or not imu_valid:
+      yaw_rate = kinematic_yaw_rate(CP, v_ego, steering_angle_deg, reverse)
+    else:
+      yaw_rate = imu_yaw_rate
+    self.filtered.update(yaw_rate)
+    return yaw_rate
+
+
+def turn_radius(v_ego: float, yaw_rate_deg: float, standstill: bool) -> int:
+  """The ECU's TURN_RADIUS: m, positive left, +-TURN_RADIUS_MAX straight, TURN_RADIUS_STOPPED stopped or crawling,
+  never tighter than TURN_RADIUS_MIN."""
+  v = abs(v_ego)
+  if standstill or v < TURN_RADIUS_STOPPED_SPEED:
+    return TURN_RADIUS_STOPPED
+  yaw = math.radians(yaw_rate_deg)
+  if abs(yaw) * TURN_RADIUS_MAX <= v:
+    return TURN_RADIUS_MAX if yaw >= 0. else -TURN_RADIUS_MAX
+  return int(math.copysign(max(round(v / abs(yaw)), TURN_RADIUS_MIN), yaw))
+
+
+def adrv_0x51_values(v_ego: float, steering_angle_deg: float, yaw_rate_deg: float, radius_yaw_rate_deg: float,
+                     standstill: bool, gear: GearShifter) -> dict[str, float]:
+  """ADRV_0x51's signals as the ADAS Driving ECU sends them (CHECKSUM and COUNTER are the packer's). radius_yaw_rate_deg is
+  the low-passed yaw rate (ImuYawRate.filtered) the turn radius is figured from."""
+  # VEHICLE_SPEED as the packer rounds it (0.01 m/s), so VEHICLE_SPEED_INT is the same speed rounded down, as the ECU sends
+  v_centi = min(math.floor(max(v_ego, 0.) * 100. + 0.5), 65535)
+  v = v_centi / 100.
+  return {
+    "GEAR_STATE": GEAR_STATE_DRIVE if gear in FORWARD_GEARS else GEAR_STATE_OTHER,
+    "YAW_RATE": min(max(yaw_rate_deg, -327.68), 327.67),
+    "STEERING_ANGLE": min(max(steering_angle_deg, -3276.8), 3276.7),
+    "VEHICLE_SPEED": v,
+    "TURN_RADIUS": turn_radius(v, radius_yaw_rate_deg, standstill),
+    "NEW_SIGNAL_2": NEW_SIGNAL_2,
+    "NEW_SIGNAL_4": NEW_SIGNAL_4,
+    "NEW_SIGNAL_3": NEW_SIGNAL_3,
+    "VEHICLE_SPEED_INT": min(v_centi // 100, 255),
+    "STANDSTILL": int(standstill),
+    "SET_ME_10": 0x10,
+  }
