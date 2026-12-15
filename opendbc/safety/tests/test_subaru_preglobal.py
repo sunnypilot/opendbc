@@ -83,6 +83,18 @@ class TestSubaruPreglobalForesterLkasButtonSafety(TestSubaruPreglobalSafety):
     finally:
       self._seed_lkas_latch = False
 
+  def test_lkas_button_with_stop_and_go(self):
+    # Forester does not use stop-and-go. Init still has to build that config so the branch is tested.
+    self.safety.set_current_safety_param_sp(SubaruSafetyFlagsSP.STOP_AND_GO)
+    self.safety.set_safety_hooks(CarParams.SafetyModel.subaruPreglobal, self.SAFETY_PARAM)
+    self.safety.set_mads_params(True, False, False)
+    self.assertTrue(self._tx(common.make_msg(2, 0x140, 8)))
+    self.assertTrue(self._tx(common.make_msg(2, 0xD1, 4)))
+    self._rx(self._lkas_button_msg(False))
+    self.assertFalse(self.safety.get_controls_allowed_lateral())
+    self._rx(self._lkas_button_msg(True))
+    self.assertTrue(self.safety.get_controls_allowed_lateral())
+
   def test_lkas_button_either_edge_engages_lateral(self):
     # Stock button toggles a latch. Both 0→1 and 1→0 must request lateral,
     # after a seed frame that must not itself engage.
