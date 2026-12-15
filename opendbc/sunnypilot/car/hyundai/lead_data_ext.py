@@ -34,6 +34,10 @@ OBJ_STA_BELOW_SET = 5.0  # m/s
 LEAD_MATCH_ENTER = 3.0  # m
 LEAD_MATCH_KEEP = 5.0  # m
 LEAD_LATERAL_RATE = 1.2  # m/s, stock slides a handed-over car to its lane center in about 1.3 s
+LEAD_SIDE_MIN = 1.5  # m
+LEAD_JUMP_MIN = 3.0  # m
+LEAD_JUMP_FRAC = 0.1
+LEAD_JUMP_HOLD = 1.0  # s
 # 0x1A0 lead lateral, bits 47-55 at 0.1 m from -20 m; byte 6 alone holds it at 0.2 m
 SCC_LAT_POS_SCALE = 0.2  # m
 SCC_LAT_POS_OFFSET = -20.0  # m
@@ -138,12 +142,17 @@ class LeadHandover:
     self.lateral = 0.0  # m, positive right
 
   def update(self, lead_distance: float, lead_visible: bool, ecu_lead: tuple[float, float] | None,
-             side_slots: dict[str, tuple[float, float]], dt: float) -> str | None:
+             side_slots: dict[str, tuple[float, float]], dt: float, lead_y_rel: float) -> str | None:
     """ecu_lead and side_slots are (distance, lateral positive right) as the stock ECU shows them.
-    Returns the side slot showing our lead, which the caller hides."""
+    lead_y_rel is our lead's yRel, positive left. Returns the side slot showing our lead, which the caller hides."""
     if not lead_visible:
       self.match, self.lateral = None, 0.0
       return None
+
+    if abs(lead_y_rel) < LEAD_SIDE_MIN:
+      side_slots = {}
+    else:
+      side_slots = {key: slot for key, slot in side_slots.items() if slot[1] * lead_y_rel < 0}
 
     def near(key: str, distance: float) -> bool:
       return abs(distance - lead_distance) < (LEAD_MATCH_KEEP if key == self.match else LEAD_MATCH_ENTER)
@@ -169,11 +178,14 @@ class LeadHandover:
 class LeadDataCarController:
   # Hysteresis parameters
   LEAD_HYSTERESIS_FRAMES: int = 50
+  LEAD_OFF_FRAMES_CANFD: int = 100
 
   def __init__(self, CP: structs.CarParams):
     self.CP = CP
     self.lead_distance_smooth = bool(CP.flags & HyundaiFlags.CANFD)
     self.lead_distance_filter = FirstOrderFilter(LEAD_DISTANCE_MAX, LEAD_FILTER_RC, DT_CTRL, initialized=False)
+    self.lead_jump_time = 0.0
+    self.lead_off_frames = self.LEAD_OFF_FRAMES_CANFD if self.lead_distance_smooth else self.LEAD_HYSTERESIS_FRAMES
 
     self.lead_one = {}
     self.lead_two = {}
@@ -188,6 +200,7 @@ class LeadDataCarController:
     self.target_distance = LEAD_DISTANCE_MAX
     self.lead_distance = 0
     self.lead_rel_speed = 0
+    self.lead_y_rel = 0.0
     self.lead_handover = LeadHandover()
     self.lead_hidden_slot: str | None = None
 
@@ -209,7 +222,8 @@ class LeadDataCarController:
 
   def _update_lead_visible_hysteresis(self, raw_lead_visible: bool):
     counter = self._lead_on_counter if raw_lead_visible else self._lead_off_counter
-    self.lead_visible, counter = _hysteresis_update(self.lead_visible, raw_lead_visible, counter, self.LEAD_HYSTERESIS_FRAMES)
+    threshold = self.LEAD_HYSTERESIS_FRAMES if raw_lead_visible else self.lead_off_frames
+    self.lead_visible, counter = _hysteresis_update(self.lead_visible, raw_lead_visible, counter, threshold)
 
     if raw_lead_visible:
       self._lead_on_counter = counter
@@ -224,6 +238,7 @@ class LeadDataCarController:
 
     self.lead_distance = self.lead_one.dRel
     self.lead_rel_speed = self.lead_one.vRel
+    self.lead_y_rel = self.lead_one.yRel
     self._update_lead_visible_hysteresis(self.lead_one.status)
     self._update_object_gap(self.lead_distance, v_ego)
     if CC is not None and self.lead_distance_smooth:
@@ -235,12 +250,24 @@ class LeadDataCarController:
 
     if not self.lead_visible:
       self.lead_distance_filter.initialized = False
+      self.lead_jump_time = 0.0
     elif self.lead_one.status:
-      self.lead_distance_filter.update(self.lead_distance)
+      self._update_lead_distance_filter(self.lead_distance)
+
+  def _update_lead_distance_filter(self, lead_distance: float) -> None:
+    x = self.lead_distance_filter.x
+    if self.lead_distance_filter.initialized and abs(lead_distance - x) > max(LEAD_JUMP_MIN, LEAD_JUMP_FRAC * x):
+      self.lead_jump_time += DT_CTRL
+      if self.lead_jump_time < LEAD_JUMP_HOLD:
+        return
+      self.lead_distance_filter.initialized = False
+    self.lead_jump_time = 0.0
+    self.lead_distance_filter.update(lead_distance)
 
   def update_lead_handover(self, ecu_lead: tuple[float, float] | None, side_slots: dict[str, tuple[float, float]], dt: float) -> None:
     lead_data = self.lead_data
-    self.lead_hidden_slot = self.lead_handover.update(lead_data.lead_distance, lead_data.lead_visible, ecu_lead, side_slots, dt)
+    self.lead_hidden_slot = self.lead_handover.update(lead_data.lead_distance, lead_data.lead_visible, ecu_lead, side_slots, dt,
+                                                      self.lead_y_rel)
 
   def _update_target_distance(self, enabled: bool, v_ego: float, lead_distance_bars: int) -> None:
     desired = desired_follow_distance(v_ego, lead_distance_bars) if enabled else LEAD_DISTANCE_MAX
