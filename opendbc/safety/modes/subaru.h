@@ -86,9 +86,7 @@ static void subaru_rx_hook(const CANPacket_t *msg) {
 
   if (msg_matches(msg, MSG_SUBARU_ES_LKAS_State, SUBARU_CAM_BUS)) {
     int lkas_hud = (msg->data[2] & 0x0CU) >> 2U;
-    if (lkas_hud >= 1) {
-      safety.mads_button_press = MADS_BUTTON_PRESSED;
-    }
+    safety.mads_button_press = (lkas_hud != 0) ? MADS_BUTTON_PRESSED : MADS_BUTTON_NOT_PRESSED;
   }
 
   // enter controls on rising edge of ACC, exit controls on ACC off

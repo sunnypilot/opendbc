@@ -87,6 +87,47 @@ class TestSubaruSafetyBase(common.CarSafetyTest):
             self._rx(self._lkas_button_msg(False, mads_button_press))
             self.assertEqual(enable_mads and mads_button_press in range(1, 4),
                              self.safety.get_controls_allowed_lateral())
+
+  def test_lkas_button_can_reengage_after_heartbeat_disengagement(self):
+    self.safety.set_mads_params(True, False, False)
+
+    for press in range(1, 6):
+      with self.subTest(press=press):
+        self.assertTrue(self._rx(self._lkas_button_msg(lkas_hud=0)))
+        self.assertFalse(self.safety.get_controls_allowed_lateral())
+        self.assertTrue(self._rx(self._lkas_button_msg(lkas_hud=1)))
+        self.assertTrue(self.safety.get_controls_allowed_lateral())
+
+        self.safety.set_heartbeat_engaged_mads(False)
+        for _ in range(3):
+          self.safety.mads_heartbeat_check()
+        self.assertFalse(self.safety.get_controls_allowed_lateral())
+
+        # An unchanged HUD state must not request lateral control again.
+        self.assertTrue(self._rx(self._lkas_button_msg(lkas_hud=1)))
+        self.assertFalse(self.safety.get_controls_allowed_lateral())
+
+  def test_mads_heartbeat_mismatches_reset_when_resuming_after_brake(self):
+    self.safety.set_mads_params(True, False, True)
+    self.safety.set_heartbeat_engaged_mads(False)
+    self.assertTrue(self._rx(self._lkas_button_msg(lkas_hud=1)))
+    for _ in range(2):
+      self.safety.mads_heartbeat_check()
+    self.assertTrue(self.safety.get_controls_allowed_lateral())
+
+    # Brake release can restore lateral control without a fresh button or cruise edge.
+    self.assertTrue(self._rx(self._user_brake_msg(True)))
+    self.assertFalse(self.safety.get_controls_allowed_lateral())
+    self.assertTrue(self._rx(self._user_brake_msg(False)))
+    self.assertTrue(self.safety.get_controls_allowed_lateral())
+
+    for _ in range(2):
+      self.safety.mads_heartbeat_check()
+      self.assertTrue(self.safety.get_controls_allowed_lateral())
+    self.safety.mads_heartbeat_check()
+    self.assertFalse(self.safety.get_controls_allowed_lateral())
+
+
 class TestSubaruStockLongitudinalSafetyBase(TestSubaruSafetyBase):
   def _cancel_msg(self, cancel, cruise_throttle=0):
     values = {"Cruise_Cancel": cancel, "Cruise_Throttle": cruise_throttle}
