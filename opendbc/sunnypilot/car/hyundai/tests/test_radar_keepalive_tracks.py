@@ -23,7 +23,7 @@ from opendbc.sunnypilot.car.interfaces import setup_interfaces
 
 Ecu = structs.CarParams.Ecu
 
-# a 2023 Kia EV6's front radar (keep-alive on): two consecutive cycles stopped in Drive (a stationary object ~3 m
+# a 2022 Kia EV6's front radar (keep-alive on): two consecutive cycles stopped in Drive (a stationary object ~3 m
 # ahead on the right, roadside clutter, a car far ahead), and one in Park before the drive (empty)
 CYCLE_A = {
   0x210: "2481770a23ff30f9d0d0fd00000000000000000a251d30091acb180000f41f00",

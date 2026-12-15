@@ -5,7 +5,7 @@ Copyright (c) 2021-, sunnypilot, and a number of other contributors.
 This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 
-From sunnypilot/opendbc branch ccnc-port-radar-tracks (0d447b60). On a 2023 Kia EV6 (detailed dialect) LONG_DIST
+From sunnypilot/opendbc branch ccnc-port-radar-tracks (0d447b60). On a 2022 Kia EV6 (detailed dialect) LONG_DIST
 matches the ADAS ECU's lead within 0.15-0.25 m, REL_SPEED its rel speed within 0.05 m/s (p50), and LAT_DIST is positive
 left; used by opendbc/sunnypilot/car/hyundai/radar_keepalive.py.
 """
