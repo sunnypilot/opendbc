@@ -16,8 +16,10 @@ class CarInterface(CarInterfaceBase):
 
   def update(self, can_packets: list[tuple[int, list[CanData]]]) -> tuple[structs.CarState, structs.CarStateSP]:
     # Preserve raw Forester ES_DashStatus bytes before parse so TX can clear only LKAS_Button.
-    if self.CP.flags & SubaruFlags.PREGLOBAL:
-      for _, frames in can_packets:
+    # card passes a list of packets; car tests pass one (timestamp, frames) tuple. Same as CANParser.update.
+    if self.CP.flags & SubaruFlags.PREGLOBAL and can_packets:
+      packets = can_packets if isinstance(can_packets[0], list | tuple) else (can_packets,)
+      for _, frames in packets:
         for address, dat, src in frames:
           if address == _PREGLOBAL_FORESTER_ES_DASHSTATUS and src == CanBus.camera and len(dat) == 8:
             self.CS.es_dashstatus_raw = bytes(dat)

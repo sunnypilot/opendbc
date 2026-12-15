@@ -4,6 +4,7 @@ import unittest
 from opendbc.car.structs import CarParams
 from opendbc.car.subaru.values import SubaruSafetyFlags
 from opendbc.sunnypilot.car.subaru.values_ext import SubaruSafetyFlagsSP
+from opendbc.testing import parameterized
 import opendbc.safety.tests.common as common
 class TestSubaruPreglobalSafety(common.CarSafetyTest, common.DriverTorqueSteeringSafetyTest):
   SAFETY_MODEL = CarParams.SafetyModel.subaruPreglobal
@@ -66,6 +67,21 @@ class TestSubaruPreglobalForesterLkasButtonSafety(TestSubaruPreglobalSafety):
   def _lkas_button_msg(self, enabled):
     values = {"LKAS_Button": enabled}
     return self.packer.make_can_msg_safety("ES_DashStatus", 2, values)
+
+  def _rx(self, msg):
+    # The shared engage test sends one latched-on frame. A released sample first
+    # makes that frame an edge. The first sample itself must not engage.
+    if getattr(self, "_seed_lkas_latch", False) and msg.addr == 0x163 and (msg.data[4] & 0x40):
+      super()._rx(self._lkas_button_msg(False))
+    return super()._rx(msg)
+
+  @parameterized("engage_method", ["mads_button", "acc_main_on"])
+  def test_engage_with_brake_pressed(self, engage_method):
+    self._seed_lkas_latch = engage_method == "mads_button"
+    try:
+      super().test_engage_with_brake_pressed.__wrapped__(self, engage_method)
+    finally:
+      self._seed_lkas_latch = False
 
   def test_lkas_button_either_edge_engages_lateral(self):
     # Stock button toggles a latch. Both 0→1 and 1→0 must request lateral,
