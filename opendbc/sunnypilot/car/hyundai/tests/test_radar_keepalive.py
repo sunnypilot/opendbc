@@ -23,7 +23,7 @@ Ecu = structs.CarParams.Ecu
 DBC_PT = DBC[CAR.KIA_EV6][Bus.pt]
 ADRV_0x51 = 0x51
 
-# the ADAS Driving ECU's own frames, a 2023 Kia EV6 drive (openpilot longitudinal off), in Drive: (frame, carState
+# the ADAS Driving ECU's own frames, a 2022 Kia EV6 drive (openpilot longitudinal off), in Drive: (frame, carState
 # vEgo, steeringAngleDeg, IMU_01_10ms yaw rate, the ECU's turn radius)
 ECU_FRAMES = [
   ("57d5c809320013000406000 0d00cffff00000f00000000000000000010000000", 15.40, 1.9, 0.50, 3280),

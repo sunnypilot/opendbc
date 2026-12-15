@@ -3,13 +3,13 @@ Radar keep-alive for HDA II cars (CAN FD, LKA steering) on openpilot longitudina
 
 openpilot longitudinal silences the ADAS Driving ECU (UDS, 0x730). One of the messages that ECU sends is ADRV_0x51 on the
 ADAS bus (A-CAN, 100 Hz): the car's gear and motion (speed, steering angle, yaw rate, turn radius) relayed to the front
-radar and camera. openpilot keeps sending ADRV_0x51 to keep the car happy, but empty. On a 2023 Kia EV6 the front radar
+radar and camera. openpilot keeps sending ADRV_0x51 to keep the car happy, but empty. On a 2022 Kia EV6 the front radar
 then sends its track list (0x210-0x21F) empty on every drive; with the ECU on, 91% of its frames carry tracks. sunnypilot
 found the same ("the radar stops sending tracks without the ADAS ECU keeping it alive") and keeps radar tracks off
 whenever the ECU is silenced. This fills ADRV_0x51 the way the ECU does, to find out whether that is what the radar is
 missing.
 
-The values were read from the ECU on a 2023 Kia EV6 (see ADRV_0x51 in _hyundai_canfd_common.dbc). Even
+The values were read from the ECU on a 2022 Kia EV6 (see ADRV_0x51 in _hyundai_canfd_common.dbc). Even
 with the ECU on, the radar sends no tracks outside Drive: it starts ~0.7 s after the shift into Drive, which the ECU
 reports in GEAR_STATE. Yaw rate is the car's IMU (IMU_01_10ms) as is, steering angle and speed are carState's, the turn
 radius is speed over the IMU's yaw rate, and the status bytes that aren't understood are sent as the ECU sends them idle.
