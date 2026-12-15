@@ -66,9 +66,9 @@ class CarControllerParams:
         self.DYNAMIC_MAX_TORQUE = True
         self.STEER_MAX = 380
         self.DYNAMIC_STEER_MAX = 380
-        self.STEER_MAX_LOOKUP = [10, 16], [380, 310]
-        self.STEER_DELTA_UP_LOOKUP = [10, 16], [2, 2]
-        self.STEER_DELTA_DOWN_LOOKUP = [10, 16], [6, 5]
+        self.STEER_MAX_LOOKUP = [10, 20], [380, 340]
+        self.STEER_DELTA_UP_LOOKUP = [10, 16], [6, 4]
+        self.STEER_DELTA_DOWN_LOOKUP = [10, 16], [7, 6]
 
     # To determine the limit for your car, find the maximum value that the stock LKAS will request.
     # If the max stock LKAS request is <384, add your car to this list.
