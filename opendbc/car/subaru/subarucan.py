@@ -326,6 +326,21 @@ def create_preglobal_es_distance(packer, cruise_button, es_distance_msg):
   return packer.make_can_msg("ES_Distance", CanBus.main, values)
 
 
+def create_preglobal_es_dashstatus(es_dashstatus_raw: bytes):
+  """Replace cam ES_DashStatus on the car bus with LKAS/hands-on bits cleared.
+
+  Forester-only. Stock 0x163 is panda-blocked; re-TX the raw cam frame with:
+  - LKAS_Button (bit 38) cleared so stock Eyesight does not latch from the button
+  - Keep_Hands_On_Wheel (bits 34-35) cleared so the cluster does not chime
+    "take the wheel" while MADS is steering (Eyesight still thinks LKAS is active)
+  Other undefined bits stay intact for EPS/cluster. No checksum on Forester ES_DashStatus.
+  """
+  dat = bytearray(es_dashstatus_raw)
+  dat[4] &= ~((1 << 2) | (1 << 3))  # Keep_Hands_On_Wheel : 34|2@1+
+  dat[4] &= ~(1 << 6)  # LKAS_Button : 38|1@1+
+  return 0x163, bytes(dat), CanBus.main
+
+
 def subaru_checksum(address: int, sig, d: bytearray) -> int:
   s = 0
   addr = address
