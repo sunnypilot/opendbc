@@ -235,7 +235,7 @@ BO_ 702 CAM_0x2be: 32 CAMERA
  SG_ COUNTER : 16|8@1+ (1,0) [0|255] "" XXX
 
 CM_ BO_ 80 "Known in official DBC as L_ADAS_CMD_30_10ms";
-CM_ BO_ 81 "ADAS Driving ECU, 100 Hz on A-CAN: the car's gear and motion relayed to the ADAS bus (front radar, camera). Fields from a 2023 Kia EV6 with the ECU on: YAW_RATE matches IMU_01_10ms IMU_YawRtVal (r 0.9996), STEERING_ANGLE and VEHICLE_SPEED carState (r 1.000). With the ECU silenced for openpilot longitudinal, the front radar's track list (0x210-0x21F) goes empty; even with it on, the radar sends no tracks outside Drive.";
+CM_ BO_ 81 "ADAS Driving ECU, 100 Hz on A-CAN: the car's gear and motion relayed to the ADAS bus (front radar, camera). Fields from a 2022 Kia EV6 with the ECU on: YAW_RATE matches IMU_01_10ms IMU_YawRtVal (r 0.9996), STEERING_ANGLE and VEHICLE_SPEED carState (r 1.000). With the ECU silenced for openpilot longitudinal, the front radar's track list (0x210-0x21F) goes empty; even with it on, the radar sends no tracks outside Drive.";
 CM_ SG_ 81 GEAR_STATE "0x09 in Drive (99% of Drive samples; 0x08 for ~0.5 s after a shift, 0x05 ~1%), 0x08 in Park, Reverse and Neutral; the radar tracks only with 0x09";
 CM_ SG_ 81 TURN_RADIUS "VEHICLE_SPEED over the yaw rate (ratio 1.0 under 200 m), positive left; +-8191 straight, -8192 at a standstill, never under 10 m";
 CM_ SG_ 81 NEW_SIGNAL_2 "0xff idle; with NEW_SIGNAL_3 and NEW_SIGNAL_4, varies together like a record of something (40% of Drive)";
