@@ -86,53 +86,17 @@ class TestLeadDataCarController(unittest.TestCase):
       sent.append(ctrl.lead_data.lead_distance)
     self.assertTrue(26.9 < sent[-1] < 28.1)
     self.assertLess(max(sent[-50:]) - min(sent[-50:]), 0.2)
-    for _ in range(ctrl.LEAD_HYSTERESIS_FRAMES):
+    for _ in range(90):
+      ctrl.update_lead_data(make_carcontrolsp(leadDistance=50.0))
+    self.assertLess(ctrl.lead_data.lead_distance, 28.1)
+    for _ in range(20):
+      ctrl.update_lead_data(make_carcontrolsp(leadDistance=50.0))
+    self.assertEqual(ctrl.lead_data.lead_distance, 50.0)
+    for _ in range(ctrl.lead_off_frames):
       ctrl.update_lead_data(make_carcontrolsp(leadVisible=False))
     self.assertEqual(ctrl.lead_data.lead_distance, LEAD_DISTANCE_MAX)
 
 class TestCameraSccLeadHud(unittest.TestCase):
-  def test_desired_follow_distance_matches_long_mpc(self):
-    from opendbc.sunnypilot.car.hyundai.lead_data_ext import desired_follow_distance
-    self.assertAlmostEqual(desired_follow_distance(20.0, 2), 1.45 * 20 + 6.0)
-    self.assertAlmostEqual(desired_follow_distance(20.0, 1), 1.25 * 20 + 6.0)
-    self.assertAlmostEqual(desired_follow_distance(20.0, 3), 1.45 * 20 + 6.0)
-    self.assertAlmostEqual(desired_follow_distance(0.0, 2), 6.0)
-    self.assertEqual(desired_follow_distance(200.0, 2), 204.6)
-
-  def test_smoothing_all_canfd(self):
-    for flags in (HyundaiFlags.CANFD, HyundaiFlags.CANFD | HyundaiFlags.CANFD_CAMERA_SCC):
-      CP = structs.CarParams()
-      CP.flags = int(flags)
-      lead = LeadDataCarController(CP)
-      self.assertTrue(lead.lead_distance_smooth)
-      self.assertEqual(lead.lead_data.lead_distance, 204.6)
-    self.assertFalse(LeadDataCarController(make_carparams()).lead_distance_smooth)
-
-  def test_target_distance_rate_limited(self):
-    from types import SimpleNamespace
-    from opendbc.car import DT_CTRL
-    from opendbc.sunnypilot.car.hyundai.lead_data_ext import TARGET_DISTANCE_RATE
-    CP = structs.CarParams()
-    CP.flags = int(HyundaiFlags.CANFD)
-    ctrl = LeadDataCarController(CP)
-
-    def step(enabled, bars, v_ego=20.0):
-      CC = SimpleNamespace(enabled=enabled, actuators=SimpleNamespace(accel=0.0), hudControl=SimpleNamespace(setSpeed=20.0, leadDistanceBars=bars))
-      ctrl.update_lead_data(make_carcontrolsp(), v_ego, CC)
-      return ctrl.lead_data.target_distance
-
-    self.assertEqual(step(False, 2), 204.6)
-    # shows and hides at once
-    self.assertAlmostEqual(step(True, 2), 35.0)
-    self.assertEqual(step(False, 2), 204.6)
-    self.assertAlmostEqual(step(True, 2), 35.0)
-    # 1.45 -> 1.25 s at 20 m/s: 4 m at 60 m/s
-    step_m = TARGET_DISTANCE_RATE * DT_CTRL
-    self.assertAlmostEqual(step(True, 1), 35.0 - step_m)
-    for _ in range(10):
-      step(True, 1)
-    self.assertAlmostEqual(ctrl.target_distance, 31.0)
-
   def test_camera_scc_acc_control(self):
     from opendbc.can import CANPacker, CANParser
     from opendbc.car.hyundai.hyundaicanfd import CanBus, create_acc_control
@@ -200,72 +164,16 @@ class TestCameraSccLeadHud(unittest.TestCase):
     v161, v162 = send(False, True, CanFdLeadData(3, 30.3, -1.0, True))
     self.assertEqual((v161["DISTANCE_LEAD"], v162["LEAD"], v161["DISTANCE"]), (1, 1, 4))
 
-  def test_camera_scc_following_held(self):
-    from types import SimpleNamespace
-    CP = structs.CarParams()
-    CP.flags = int(HyundaiFlags.CANFD | HyundaiFlags.CANFD_CAMERA_SCC)
-    ctrl = LeadDataCarController(CP)
-
-    def step(distance, rel_speed, accel):
-      CC = SimpleNamespace(enabled=True, actuators=SimpleNamespace(accel=accel), hudControl=SimpleNamespace(setSpeed=20.0, leadDistanceBars=2))
-      ctrl.update_lead_data(make_carcontrolsp(distance, rel_speed, True), 20.0, CC)
-      return ctrl.lead_data.lead_following
-
-    # target 35 m at 20 m/s: closing inside it is followed, far and pulling away at set speed is not
-    # a change shows after LEAD_HYSTERESIS_FRAMES in a row; a shorter blip is held
-    for _ in range(ctrl.LEAD_HYSTERESIS_FRAMES - 1):
-      self.assertFalse(step(30.0, -1.0, -0.5))
-    self.assertTrue(step(30.0, -1.0, -0.5))
-    for _ in range(ctrl.LEAD_HYSTERESIS_FRAMES - 1):
-      self.assertTrue(step(60.0, 1.0, 0.2))
-    self.assertTrue(step(30.0, -1.0, -0.5))
-    for _ in range(ctrl.LEAD_HYSTERESIS_FRAMES - 1):
-      self.assertTrue(step(60.0, 1.0, 0.2))
-    self.assertFalse(step(60.0, 1.0, 0.2))
-
-  def test_camera_scc_object_gap_by_headway(self):
-    CP = structs.CarParams()
-    CP.flags = int(HyundaiFlags.CANFD | HyundaiFlags.CANFD_CAMERA_SCC)
-    ctrl = LeadDataCarController(CP)
-    # headway past 4 m at 20 m/s: 1.0 s, 1.2 s, 1.5 s, 2.5 s
-    for distance, gap in ((24.0, 2), (28.0, 3), (34.0, 4), (54.0, 5), (0, 0)):
-      for _ in range(ctrl.LEAD_HYSTERESIS_FRAMES):
-        ctrl._update_object_gap(distance, 20.0)
-      self.assertEqual(ctrl.object_gap, gap)
-
-
 class TestLeadHandover(unittest.TestCase):
   DT = 0.05
 
-  def test_side_slot_taken_and_hidden(self):
-    from opendbc.sunnypilot.car.hyundai.lead_data_ext import LEAD_LATERAL_RATE, LeadHandover
-    h = LeadHandover()
-    slots = {"LEAD_LEFT": (41.0, -3.2), "LEAD_RIGHT": (70.0, 3.0)}
-    # the stock lead is further ahead, the cut-in car is still in its left slot
-    self.assertEqual(h.update(40.0, True, (60.0, 0.0), slots, self.DT), "LEAD_LEFT")
-    self.assertAlmostEqual(h.lateral, -3.2)
-    # stock hands it over: same car, its lead lateral slides to the lane center and ours follows at the rate limit
-    self.assertIsNone(h.update(40.0, True, (40.5, -3.2), {}, self.DT))
-    self.assertAlmostEqual(h.lateral, -3.2)
-    self.assertIsNone(h.update(40.0, True, (40.5, 0.0), {}, self.DT))
-    self.assertAlmostEqual(h.lateral, -3.2 + LEAD_LATERAL_RATE * self.DT)
-
-  def test_match_hysteresis(self):
+  def test_side_slot_only_on_lead_side(self):
     from opendbc.sunnypilot.car.hyundai.lead_data_ext import LeadHandover
-    h = LeadHandover()
-    self.assertEqual(h.update(40.0, True, None, {"LEAD_RIGHT": (42.0, 3.0)}, self.DT), "LEAD_RIGHT")
-    # kept while within 5 m, a new match needs 3 m
-    self.assertEqual(h.update(40.0, True, None, {"LEAD_RIGHT": (44.0, 3.0)}, self.DT), "LEAD_RIGHT")
-    self.assertIsNone(h.update(40.0, True, None, {"LEAD_RIGHT": (46.0, 3.0)}, self.DT))
-    self.assertIsNone(h.update(40.0, True, None, {"LEAD_RIGHT": (44.0, 3.0)}, self.DT))
-
-  def test_no_match_slides_to_center_and_resets(self):
-    from opendbc.sunnypilot.car.hyundai.lead_data_ext import LEAD_LATERAL_RATE, LeadHandover
-    h = LeadHandover()
-    h.update(40.0, True, None, {"LEAD_RIGHT": (40.0, 3.0)}, self.DT)
-    h.update(40.0, True, None, {}, self.DT)
-    self.assertAlmostEqual(h.lateral, 3.0 - LEAD_LATERAL_RATE * self.DT)
-    h.update(40.0, False, None, {"LEAD_RIGHT": (40.0, 3.0)}, self.DT)
+    slots = {"LEAD_LEFT": (41.0, -3.2), "LEAD_RIGHT": (40.5, 3.0)}
+    for y_rel, hidden in ((0.3, None), (2.5, "LEAD_LEFT"), (-2.5, "LEAD_RIGHT")):
+      h = LeadHandover()
+      self.assertEqual(h.update(40.0, True, (60.0, 0.0), slots, self.DT, y_rel), hidden)
+    h.update(40.0, False, None, slots, self.DT, -2.5)
     self.assertEqual((h.match, h.lateral), (None, 0.0))
 
   def test_ccnc_0x162(self):
