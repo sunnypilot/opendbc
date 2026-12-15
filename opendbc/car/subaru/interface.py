@@ -1,3 +1,5 @@
+from typing import cast
+
 from opendbc.car import get_safety_config, structs, uds
 from opendbc.car.can_definitions import CanData
 from opendbc.car.disable_ecu import disable_ecu
@@ -16,13 +18,14 @@ class CarInterface(CarInterfaceBase):
 
   def update(self, can_packets: list[tuple[int, list[CanData]]]) -> tuple[structs.CarState, structs.CarStateSP]:
     # Preserve raw Forester ES_DashStatus bytes before parse so TX can clear only LKAS_Button.
-    # card passes a list of packets; car tests pass one (timestamp, frames) tuple. Same as CANParser.update.
+    # card passes a list of packets; car tests pass one (timestamp, frames) tuple.
     if self.CP.flags & SubaruFlags.PREGLOBAL and can_packets:
-      packets = can_packets if isinstance(can_packets[0], list | tuple) else (can_packets,)
+      packets = [can_packets] if isinstance(can_packets, tuple) else can_packets
+      cs = cast(CarState, self.CS)
       for _, frames in packets:
         for address, dat, src in frames:
           if address == _PREGLOBAL_FORESTER_ES_DASHSTATUS and src == CanBus.camera and len(dat) == 8:
-            self.CS.es_dashstatus_raw = bytes(dat)
+            cs.es_dashstatus_raw = bytes(dat)
     return super().update(can_packets)
 
   @staticmethod

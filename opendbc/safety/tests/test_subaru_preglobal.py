@@ -68,12 +68,18 @@ class TestSubaruPreglobalForesterLkasButtonSafety(TestSubaruPreglobalSafety):
     values = {"LKAS_Button": enabled}
     return self.packer.make_can_msg_safety("ES_DashStatus", 2, values)
 
-  def _rx(self, msg):
+  def setUp(self):
+    super().setUp()
     # The shared engage test sends one latched-on frame. A released sample first
     # makes that frame an edge. The first sample itself must not engage.
-    if getattr(self, "_seed_lkas_latch", False) and msg.addr == 0x163 and (msg.data[4] & 0x40):
-      super()._rx(self._lkas_button_msg(False))
-    return super()._rx(msg)
+    rx = super()._rx
+
+    def _rx(msg):
+      if getattr(self, "_seed_lkas_latch", False) and msg.addr == 0x163 and (msg.data[4] & 0x40):
+        rx(self._lkas_button_msg(False))
+      return rx(msg)
+
+    self._rx = _rx
 
   @parameterized("engage_method", ["mads_button", "acc_main_on"])
   def test_engage_with_brake_pressed(self, engage_method):
@@ -82,18 +88,6 @@ class TestSubaruPreglobalForesterLkasButtonSafety(TestSubaruPreglobalSafety):
       super().test_engage_with_brake_pressed.__wrapped__(self, engage_method)
     finally:
       self._seed_lkas_latch = False
-
-  def test_lkas_button_with_stop_and_go(self):
-    # Forester does not use stop-and-go. Init still has to build that config so the branch is tested.
-    self.safety.set_current_safety_param_sp(SubaruSafetyFlagsSP.STOP_AND_GO)
-    self.safety.set_safety_hooks(CarParams.SafetyModel.subaruPreglobal, self.SAFETY_PARAM)
-    self.safety.set_mads_params(True, False, False)
-    self.assertTrue(self._tx(common.make_msg(2, 0x140, 8)))
-    self.assertTrue(self._tx(common.make_msg(2, 0xD1, 4)))
-    self._rx(self._lkas_button_msg(False))
-    self.assertFalse(self.safety.get_controls_allowed_lateral())
-    self._rx(self._lkas_button_msg(True))
-    self.assertTrue(self.safety.get_controls_allowed_lateral())
 
   def test_lkas_button_either_edge_engages_lateral(self):
     # Stock button toggles a latch. Both 0→1 and 1→0 must request lateral,
@@ -108,6 +102,12 @@ class TestSubaruPreglobalForesterLkasButtonSafety(TestSubaruPreglobalSafety):
         self.assertFalse(self.safety.get_controls_allowed_lateral())
         self._rx(self._lkas_button_msg(end))
         self.assertTrue(self.safety.get_controls_allowed_lateral())
+
+
+class TestSubaruPreglobalForesterStopAndGoSafety(TestSubaruPreglobalForesterLkasButtonSafety):
+  # SubaruStopAndGo can be enabled on the Forester, so that TX list has to be built with the LKAS RX checks.
+  _safety_param_sp = SubaruSafetyFlagsSP.STOP_AND_GO
+  TX_MSGS = TestSubaruPreglobalForesterLkasButtonSafety.TX_MSGS + [[0x140, 2], [0xD1, 2]]
 
 
 if __name__ == "__main__":
