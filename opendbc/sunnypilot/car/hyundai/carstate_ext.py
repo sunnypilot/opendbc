@@ -124,6 +124,8 @@ class CarStateExt(AdasDrvInterceptorCarState):
     if CP_SP.flags & HyundaiFlagsSP.ADAS_ECU_INTERCEPTOR:
       ccnc = CP_SP.flags & HyundaiFlagsSP.CCNC
       hud_msgs = ["CCNC_0x161", "CCNC_0x162"] if ccnc else ["LFAHDA_CLUSTER", "ADRV_0x1ea"]
+      if not ccnc and CP.openpilotLongitudinalControl:
+        hud_msgs.append("SCC_CONTROL")
       adas_msgs = [(msg, float('nan')) for msg in ["LFA", *hud_msgs]]
       alt_msgs = [(msg, float('nan')) for msg in ["LFA", *([] if ccnc else ["ADRV_0x1ea"])]]
       messages[Bus.adas] = CANParser(DBC[CP.carFingerprint][Bus.pt], adas_msgs, CanBus(CP).ACAN)
