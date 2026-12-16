@@ -1,4 +1,5 @@
 CM_ "IMPORT _hyundai_canfd_common.dbc";
+CM_ "IMPORT _hyundai_canfd_sunnypilot.dbc";
 
 BO_ 53 ACCELERATOR: 32 XXX
  SG_ CHECKSUM : 0|16@1+ (1,0) [0|65535] "" XXX
@@ -147,11 +148,17 @@ BO_ 272 LKAS_ALT: 32 XXX
  SG_ LFA_BUTTON : 56|1@1+ (1,0) [0|255] "" XXX
  SG_ LKA_SysWrn : 60|4@1+ (1,0) [0|15] "" ADAS_DRV
  SG_ Damping_Gain : 64|8@1+ (1,0) [0|255] "" CGW
+ SG_ NEW_SIGNAL_2 : 72|4@1+ (1,0) [0|15] "" XXX
  SG_ LKAS_ANGLE_ACTIVE : 77|2@0+ (1,0) [0|3] "" XXX
  SG_ LKA_UsmMod : 80|2@1+ (1,0) [0|3] "" ADAS_DRV
  SG_ ADAS_StrAnglReqVal : 82|14@1- (0.1,0) [0|176.7] "Deg" GW_RGW,MDPS,SFA
  SG_ ADAS_ACIAnglTqRedcGainVal : 96|8@1+ (0.004,0) [0|1] "" GW_RGW,MDPS,SFA
+ SG_ NEW_SIGNAL_4 : 104|3@1+ (1,0) [0|7] "" XXX
  SG_ FCA_ESA_CtrlSta : 107|1@0+ (1,0) [0|1] "" XXX
+ SG_ BYTE28 : 224|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE29 : 232|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE30 : 240|8@1+ (1,0) [0|255] "" XXX
+ SG_ BYTE31 : 248|8@1+ (1,0) [0|255] "" XXX
 
 BO_ 282 FR_CMR_01_10ms: 16 FR_CMR
  SG_ FR_CMR_Crc1Val : 0|16@1+ (1,0) [0|0] "" Dummy,IBU_HS,vBDM
@@ -209,6 +216,10 @@ BO_ 298 LFA: 16 ADRV
  SG_ ELK_SymbDisp : 90|3@1+ (1,0) [0|7] "" ADRV
  SG_ FCA_ESA_WrnSta : 93|1@1+ (1,0) [0|7] "" ADRV
  SG_ FCA_ESA_CtrlSta : 101|1@1+ (1,0) [0|7] "" ADRV
+ SG_ NEW_SIGNAL_1 : 69|1@1+ (1,0) [0|1] "" XXX
+ SG_ NEW_SIGNAL_2 : 77|2@0+ (1,0) [0|3] "" XXX
+ SG_ NEW_SIGNAL_3 : 82|14@1+ (1,0) [0|16383] "" XXX
+ SG_ NEW_SIGNAL_4 : 96|8@1+ (1,0) [0|255] "" XXX
  SG_ Damping_Gain : 104|8@1+ (1,0) [0|255] "" CGW
 
 BO_ 304 GEAR_SHIFTER: 16 XXX
@@ -548,6 +559,26 @@ BO_ 490 ADRV_0x1ea: 32 ADRV
  SG_ NEW_SIGNAL_20 : 212|1@0+ (1,0) [0|1] "" XXX
  SG_ SET_ME_TMP_F : 232|5@1+ (1,0) [0|31] "" XXX
  SG_ SET_ME_TMP_F_2 : 240|5@1+ (1,0) [0|31] "" XXX
+ SG_ NEW_SIGNAL_21 : 34|1@1+ (1,0) [0|1] "" XXX
+ SG_ NEW_SIGNAL_22 : 35|11@1+ (1,0) [0|2047] "" XXX
+ SG_ NEW_SIGNAL_23 : 56|3@1+ (1,0) [0|7] "" XXX
+ SG_ NEW_SIGNAL_24 : 59|5@1+ (1,0) [0|31] "" XXX
+ SG_ NEW_SIGNAL_25 : 70|2@1+ (1,0) [0|3] "" XXX
+ SG_ NEW_SIGNAL_26 : 74|1@1+ (1,0) [0|1] "" XXX
+ SG_ NEW_SIGNAL_27 : 85|3@1+ (1,0) [0|7] "" XXX
+ SG_ NEW_SIGNAL_28 : 95|1@1+ (1,0) [0|1] "" XXX
+ SG_ NEW_SIGNAL_29 : 97|23@1+ (1,0) [0|8388607] "" XXX
+ SG_ NEW_SIGNAL_30 : 128|11@1+ (1,0) [0|2047] "" XXX
+ SG_ NEW_SIGNAL_31 : 147|5@1+ (1,0) [0|31] "" XXX
+ SG_ NEW_SIGNAL_32 : 158|2@1+ (1,0) [0|3] "" XXX
+ SG_ NEW_SIGNAL_33 : 161|2@1+ (1,0) [0|3] "" XXX
+ SG_ NEW_SIGNAL_34 : 171|1@1+ (1,0) [0|1] "" XXX
+ SG_ NEW_SIGNAL_35 : 178|6@1+ (1,0) [0|63] "" XXX
+ SG_ NEW_SIGNAL_36 : 185|23@1+ (1,0) [0|8388607] "" XXX
+ SG_ NEW_SIGNAL_37 : 211|1@1+ (1,0) [0|1] "" XXX
+ SG_ NEW_SIGNAL_38 : 213|19@1+ (1,0) [0|524287] "" XXX
+ SG_ NEW_SIGNAL_39 : 237|3@1+ (1,0) [0|7] "" XXX
+ SG_ NEW_SIGNAL_40 : 245|11@1+ (1,0) [0|2047] "" XXX
 
 BO_ 506 FR_CMR_02_100ms: 32 FR_CMR
  SG_ FR_CMR_Crc2Val : 0|16@1+ (1,0) [0|65535] "" CGW
