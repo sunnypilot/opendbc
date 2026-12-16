@@ -26,9 +26,8 @@ TARGET_DISTANCE_RATE = 60.0  # m/s
 OBJ_GAP_STANDSTILL = 4.0  # m
 OBJ_GAP_HEADWAY = (1.06, 1.37, 1.96)  # s, ObjGap 2 -> 3, 3 -> 4, 4 -> 5
 # SCC_ObjSta 2 marks the lead as the one being followed, 1 only seen
-OBJ_STA_FOLLOW_GAP = 1.1  # TARGET_DISTANCE multiple
-OBJ_STA_CLOSING = -0.5  # m/s
-OBJ_STA_BELOW_SET = 5.0  # m/s
+OBJ_STA_FOLLOW_GAP = 1.2  # TARGET_DISTANCE multiple
+OBJ_STA_BELOW_SET = 1.0  # m/s
 
 # the stock ECU keeps a cut-in car in its side slot until its own lead hands it over; ours may take the car first
 LEAD_MATCH_ENTER = 3.0  # m
@@ -48,10 +47,8 @@ def desired_follow_distance(v_ego: float, lead_distance_bars: int) -> float:
   return min(LEAD_DISTANCE_MAX, T_FOLLOW.get(lead_distance_bars, 1.45) * v_ego + STOP_DISTANCE)
 
 
-def is_following_lead(accel: float, v_ego: float, set_speed: float, lead_distance_bars: int, lead_distance: float,
-                      lead_rel_speed: float) -> bool:
-  return accel < 0 or lead_distance < OBJ_STA_FOLLOW_GAP * desired_follow_distance(v_ego, lead_distance_bars) or \
-         lead_rel_speed < OBJ_STA_CLOSING or set_speed - v_ego > OBJ_STA_BELOW_SET
+def is_following_lead(v_ego: float, set_speed: float, lead_distance_bars: int, lead_distance: float) -> bool:
+  return lead_distance < OBJ_STA_FOLLOW_GAP * desired_follow_distance(v_ego, lead_distance_bars) or set_speed - v_ego > OBJ_STA_BELOW_SET
 
 
 # 2 followed, 1 seen, 0 none
@@ -242,8 +239,7 @@ class LeadDataCarController:
     self._update_lead_visible_hysteresis(self.lead_one.status)
     self._update_object_gap(self.lead_distance, v_ego)
     if CC is not None and self.lead_distance_smooth:
-      following = is_following_lead(CC.actuators.accel, v_ego, CC.hudControl.setSpeed, CC.hudControl.leadDistanceBars,
-                                    self.lead_distance, self.lead_rel_speed)
+      following = is_following_lead(v_ego, CC.hudControl.setSpeed, CC.hudControl.leadDistanceBars, self.lead_distance)
       self.lead_following, self.following_counter = _hysteresis_update(self.lead_following, following, self.following_counter,
                                                                        self.LEAD_HYSTERESIS_FRAMES)
       self._update_target_distance(CC.enabled, v_ego, CC.hudControl.leadDistanceBars)

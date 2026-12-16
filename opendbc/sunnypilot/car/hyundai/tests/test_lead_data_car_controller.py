@@ -1,7 +1,8 @@
 import unittest
 from enum import IntFlag
 
-from opendbc.sunnypilot.car.hyundai.lead_data_ext import LEAD_DISTANCE_MAX, LeadDataCarController, CanLeadData, CanFdLeadData
+from opendbc.sunnypilot.car.hyundai.lead_data_ext import LEAD_DISTANCE_MAX, LeadDataCarController, CanLeadData, CanFdLeadData, \
+  is_following_lead
 from opendbc.car import structs
 from opendbc.car.hyundai.values import HyundaiFlags
 
@@ -95,6 +96,12 @@ class TestLeadDataCarController(unittest.TestCase):
     for _ in range(ctrl.lead_off_frames):
       ctrl.update_lead_data(make_carcontrolsp(leadVisible=False))
     self.assertEqual(ctrl.lead_data.lead_distance, LEAD_DISTANCE_MAX)
+
+  def test_is_following_lead(self):
+    self.assertFalse(is_following_lead(25.0, 25.5, 3, 80.0))
+    self.assertTrue(is_following_lead(25.0, 26.5, 3, 80.0))
+    self.assertTrue(is_following_lead(25.0, 25.5, 3, 45.0))
+
 
 class TestCameraSccLeadHud(unittest.TestCase):
   def test_camera_scc_acc_control(self):
