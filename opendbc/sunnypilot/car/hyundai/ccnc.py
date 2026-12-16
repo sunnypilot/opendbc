@@ -29,6 +29,14 @@ TARGET_DISTANCE_MAX = 204.6  # m
 LEAD_FILTER_RC = 0.5  # s
 
 
+def ccnc_hud_enabled(CP: structs.CarParams, CP_SP: structs.CarParamsSP) -> bool:
+  if not CP_SP.flags & HyundaiFlagsSP.CCNC:
+    return False
+  if CP.flags & HyundaiFlags.CANFD_LKA_STEER_MSG:
+    return bool(CP_SP.flags & HyundaiFlagsSP.ADAS_ECU_INTERCEPTOR)
+  return True
+
+
 def create_ccnc_mdps(packer, CAN, mdps):
   values = {k: v for k, v in mdps.items() if k != "COUNTER"}
 
@@ -41,7 +49,10 @@ def create_ccnc_mdps(packer, CAN, mdps):
 
 
 def create_ccnc_0x161(packer, CAN, frame, msg_161, enabled, lat_active, paused, long_enabled, main_cruise_enabled, gas_override,
-                      hud_control, set_speed, v_ego, lead_visible, show_distance_bars):
+                      hud_control, set_speed, v_ego, lead_visible, show_distance_bars, adas_drv_interceptor):
+  # TODO-SP: LCA standby icon for all ccNC cars
+  lca_standby = 1 if adas_drv_interceptor and main_cruise_enabled else 0
+
   values = msg_161.copy()
 
   values.update({
@@ -50,8 +61,8 @@ def create_ccnc_0x161(packer, CAN, frame, msg_161, enabled, lat_active, paused, 
     "LANELINE_LEFT": 6 if lat_active else 0,
     "LANELINE_RIGHT": 6 if lat_active else 0,
     "CENTERLINE": 1 if lat_active else 0,
-    "LCA_LEFT_ICON": 2 if lat_active else 0,
-    "LCA_RIGHT_ICON": 2 if lat_active else 0,
+    "LCA_LEFT_ICON": 2 if lat_active else lca_standby,
+    "LCA_RIGHT_ICON": 2 if lat_active else lca_standby,
     "DAW_ICON": 0,
   })
 
@@ -141,9 +152,11 @@ class CcncCarController:
   lead_distance: float
   lead_visible: bool
   cancel_counter: int
+  adas_drv_interceptor: bool
 
   def __init__(self, CP, CP_SP):
     self.ccnc_lfa_steering = bool(CP_SP.flags & HyundaiFlagsSP.CCNC and not (CP.flags & HyundaiFlags.CANFD_LKA_STEER_MSG))
+    self.ccnc_hud = ccnc_hud_enabled(CP, CP_SP)
     self.ccnc_lka_alt_buttons = bool(CP_SP.flags & HyundaiFlagsSP.CCNC and CP.flags & HyundaiFlags.CANFD_LKA_STEER_MSG and
                                      CP.flags & HyundaiFlags.CANFD_ALT_BUTTONS)
     self.lead_distance_filter = FirstOrderFilter(TARGET_DISTANCE_MAX, LEAD_FILTER_RC, 5 * DT_CTRL, initialized=False)
@@ -180,12 +193,13 @@ class CcncCarController:
     can_sends = []
 
     if self.ccnc_lka_alt_buttons:
-      return self.create_alt_button_msgs(CS, CC)
+      can_sends.extend(self.create_alt_button_msgs(CS, CC))
 
-    if not self.ccnc_lfa_steering:
+    if not self.ccnc_hud:
       return can_sends
 
-    can_sends.append(create_ccnc_mdps(self.packer, self.CAN, CS.mdps))
+    if self.ccnc_lfa_steering:
+      can_sends.append(create_ccnc_mdps(self.packer, self.CAN, CS.mdps))
 
     if self.CP.openpilotLongitudinalControl:
       if not CC.enabled or CC.hudControl.leadDistanceBars != self.lead_distance_bars_last:
@@ -210,7 +224,7 @@ class CcncCarController:
       can_sends.append(create_ccnc_0x161(self.packer, self.CAN, self.frame, CS.msg_161, CC.enabled, lat_active, paused,
                                          self.CP.openpilotLongitudinalControl, CS.main_cruise_enabled, CC.cruiseControl.override,
                                          CC.hudControl, set_speed, CS.out.vEgo, self.lead_visible,
-                                         self.frame - self.distance_bar_frame < 400))
+                                         self.frame - self.distance_bar_frame < 400, self.adas_drv_interceptor))
       can_sends.append(create_ccnc_0x162(self.packer, self.CAN, CS.msg_162, CC.enabled, self.CP.openpilotLongitudinalControl,
                                          CS.main_cruise_enabled, CC.cruiseControl.override, self.lead_visible,
                                          self.lead_distance_filter.x))
