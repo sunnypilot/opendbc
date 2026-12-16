@@ -2,6 +2,7 @@ from opendbc.car import structs, get_safety_config
 from opendbc.car.interfaces import CarInterfaceBase
 from opendbc.car.psa.carcontroller import CarController
 from opendbc.car.psa.carstate import CarState
+from opendbc.car.psa.values import CAR
 
 from opendbc.sunnypilot.car.psa.values_ext import PSAFlagsSP, PSASafetyFlagsSP
 
@@ -36,5 +37,10 @@ class CarInterface(CarInterfaceBase):
                      car_fw: list[structs.CarParams.CarFw], alpha_long: bool, is_release_sp: bool, docs: bool) -> structs.CarParamsSP:
     if ret.flags & PSAFlagsSP.NON_ACC:
       ret.safetyParam |= PSASafetyFlagsSP.NON_ACC
+
+    if candidate == CAR.PSA_CITROEN_BERLINGO_NON_ACC:
+      stock_cp.dashcamOnly = False
+      # the Berlingo EPS is audible when held at standstill
+      stock_cp.steerAtStandstill = False
 
     return ret
