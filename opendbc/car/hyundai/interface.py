@@ -209,6 +209,12 @@ class CarInterface(CarInterfaceBase):
     if ret.flags & HyundaiFlagsSP.CCNC and not lka_steering:
       ret.safetyParam |= HyundaiSafetyFlagsSP.CCNC
 
+      # the front radar of ccNC cars without HDA II is on a private bus with the camera, which sends SCC
+      if stock_cp.flags & HyundaiFlags.CANFD_RADAR_SCC:
+        stock_cp.flags = (stock_cp.flags & ~HyundaiFlags.CANFD_RADAR_SCC.value) | HyundaiFlags.CANFD_CAMERA_SCC.value
+        stock_cp.safetyConfigs[-1].safetyParam |= HyundaiSafetyFlags.CAMERA_SCC.value
+        stock_cp.radarUnavailable = False
+
     if ret.flags & HyundaiFlagsSP.CCNC and lka_steering:
       # this needs to be figured out for ccNC cars with an ADAS Driving ECU
       stock_cp.alphaLongitudinalAvailable = False

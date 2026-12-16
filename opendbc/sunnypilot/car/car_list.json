@@ -1657,6 +1657,17 @@
     ],
     "package": "Highway Driving Assist"
   },
+  "Hyundai Ioniq 5 N (with HDA II) 2024-25": {
+    "platform": "HYUNDAI_IONIQ_5",
+    "make": "Hyundai",
+    "brand": "hyundai",
+    "model": "Ioniq 5 N (with HDA II)",
+    "year": [
+      "2024",
+      "2025"
+    ],
+    "package": "Highway Driving Assist II"
+  },
   "Hyundai Ioniq 6 (with HDA II) 2023-24": {
     "platform": "HYUNDAI_IONIQ_6",
     "make": "Hyundai",
@@ -1831,6 +1842,18 @@
     ],
     "package": "Smart Cruise Control (SCC)"
   },
+  "Hyundai Kona Hybrid (without HDA II) 2024-26": {
+    "platform": "HYUNDAI_KONA_2ND_GEN",
+    "make": "Hyundai",
+    "brand": "hyundai",
+    "model": "Kona Hybrid (without HDA II)",
+    "year": [
+      "2024",
+      "2025",
+      "2026"
+    ],
+    "package": "Smart Cruise Control (SCC)"
+  },
   "Hyundai Kona Non-SCC 2019": {
     "platform": "HYUNDAI_KONA_NON_SCC",
     "make": "Hyundai",
@@ -1944,6 +1967,18 @@
     ],
     "package": "All"
   },
+  "Hyundai Sonata (without HDA II) 2024-26": {
+    "platform": "HYUNDAI_SONATA_2024",
+    "make": "Hyundai",
+    "brand": "hyundai",
+    "model": "Sonata (without HDA II)",
+    "year": [
+      "2024",
+      "2025",
+      "2026"
+    ],
+    "package": "All"
+  },
   "Hyundai Sonata Hybrid 2020-23": {
     "platform": "HYUNDAI_SONATA_HYBRID",
     "make": "Hyundai",
@@ -1967,7 +2002,7 @@
       "2025",
       "2026"
     ],
-    "package": "Smart Cruise Control (SCC)"
+    "package": "All"
   },
   "Hyundai Staria 2023": {
     "platform": "HYUNDAI_STARIA_4TH_GEN",
@@ -2010,6 +2045,17 @@
     ],
     "package": "All"
   },
+  "Hyundai Tucson (without HDA II) 2025-26": {
+    "platform": "HYUNDAI_TUCSON_4TH_GEN",
+    "make": "Hyundai",
+    "brand": "hyundai",
+    "model": "Tucson (without HDA II)",
+    "year": [
+      "2025",
+      "2026"
+    ],
+    "package": "Smart Cruise Control (SCC)"
+  },
   "Hyundai Tucson Diesel 2019": {
     "platform": "HYUNDAI_TUCSON",
     "make": "Hyundai",
@@ -2043,12 +2089,13 @@
     ],
     "package": "Smart Cruise Control (SCC)"
   },
-  "Hyundai Tucson Plug-in Hybrid 2024": {
+  "Hyundai Tucson Plug-in Hybrid 2023-24": {
     "platform": "HYUNDAI_TUCSON_4TH_GEN",
     "make": "Hyundai",
     "brand": "hyundai",
     "model": "Tucson Plug-in Hybrid",
     "year": [
+      "2023",
       "2024"
     ],
     "package": "All"
@@ -2117,6 +2164,17 @@
     "model": "Carnival (China only)",
     "year": [
       "2023"
+    ],
+    "package": "Smart Cruise Control (SCC)"
+  },
+  "Kia Carnival (without HDA II) 2025-26": {
+    "platform": "KIA_CARNIVAL_4TH_GEN",
+    "make": "Kia",
+    "brand": "hyundai",
+    "model": "Carnival (without HDA II)",
+    "year": [
+      "2025",
+      "2026"
     ],
     "package": "Smart Cruise Control (SCC)"
   },
@@ -2232,6 +2290,17 @@
     ],
     "package": "No Smart Cruise Control (Non-SCC)"
   },
+  "Kia K4 (without HDA II) 2025-26": {
+    "platform": "KIA_K4_2025",
+    "make": "Kia",
+    "brand": "hyundai",
+    "model": "K4 (without HDA II)",
+    "year": [
+      "2025",
+      "2026"
+    ],
+    "package": "Smart Cruise Control (SCC)"
+  },
   "Kia K5 2021-24": {
     "platform": "KIA_K5_2021",
     "make": "Kia",
@@ -2242,6 +2311,17 @@
       "2022",
       "2023",
       "2024"
+    ],
+    "package": "Smart Cruise Control (SCC)"
+  },
+  "Kia K5 (without HDA II) 2025-26": {
+    "platform": "KIA_K5_2025",
+    "make": "Kia",
+    "brand": "hyundai",
+    "model": "K5 (without HDA II)",
+    "year": [
+      "2025",
+      "2026"
     ],
     "package": "Smart Cruise Control (SCC)"
   },
@@ -2502,6 +2582,27 @@
       "2021",
       "2022",
       "2023"
+    ],
+    "package": "Smart Cruise Control (SCC)"
+  },
+  "Kia Sorento (without HDA II) 2024-25": {
+    "platform": "KIA_SORENTO_2024",
+    "make": "Kia",
+    "brand": "hyundai",
+    "model": "Sorento (without HDA II)",
+    "year": [
+      "2024",
+      "2025"
+    ],
+    "package": "Smart Cruise Control (SCC)"
+  },
+  "Kia Sorento (without HDA II, Middle East only) 2024": {
+    "platform": "KIA_SORENTO_2024",
+    "make": "Kia",
+    "brand": "hyundai",
+    "model": "Sorento (without HDA II, Middle East only)",
+    "year": [
+      "2024"
     ],
     "package": "Smart Cruise Control (SCC)"
   },
@@ -4051,7 +4152,7 @@
     ],
     "package": "All"
   },
-  "Toyota Sienna 2021-23": {
+  "Toyota Sienna 2021-26": {
     "platform": "TOYOTA_SIENNA_4TH_GEN",
     "make": "Toyota",
     "brand": "toyota",
@@ -4059,7 +4160,10 @@
     "year": [
       "2021",
       "2022",
-      "2023"
+      "2023",
+      "2024",
+      "2025",
+      "2026"
     ],
     "package": "All"
   },
