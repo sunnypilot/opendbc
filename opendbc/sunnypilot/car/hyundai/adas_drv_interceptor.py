@@ -4,28 +4,39 @@ Copyright (c) 2021-, sunnypilot, and a number of other contributors.
 This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
+from collections.abc import Callable
 import copy
 from enum import StrEnum
 
 from opendbc.can import CANPacker
 from opendbc.can.parser import CANParser
-from opendbc.car import Bus, structs
+from opendbc.car import DT_CTRL, Bus, structs
 from opendbc.car.hyundai.hyundaicanfd import CanBus
 from opendbc.car.hyundai.values import HyundaiFlags
+from opendbc.sunnypilot.car.hyundai.lead_data_ext import LEAD_DISTANCE_MAX
 from opendbc.sunnypilot.car.hyundai.values import HyundaiFlagsSP
 
 LFA_PRESS_FRAMES = 2  # 20 ms
 LFA_PRESS_PERIOD = 50  # 0.5 s
 HUD_TIMEOUT_FRAMES = 15  # 150 ms
 LC_FUNC_ERROR = 7
+SCC_LAT_POS_SCALE = 0.2  # m
+SCC_LAT_POS_OFFSET = -20.0  # m
+ADRV_0X1EA_SLOTS = {
+  "FRONT_LEFT": {"NEW_SIGNAL_2": 0, "NEW_SIGNAL_3": 0, "NEW_SIGNAL_23": 0, "NEW_SIGNAL_4": 0, "NEW_SIGNAL_25": 0},
+  "FRONT_RIGHT": {"NEW_SIGNAL_6": 0, "NEW_SIGNAL_7": 0, "NEW_SIGNAL_27": 0, "NEW_SIGNAL_8": 0, "NEW_SIGNAL_28": 0, "NEW_SIGNAL_9": 0},
+}
 
 
-def create_intercept_msg(packer, CAN):
+def create_intercept_msg(packer, CAN, long_enabled):
   values = {
     "REQUESTED_SAFETY_MODE": 5,
     "REQUESTED_SAFETY_PARAM": 1,
     "FEATURE_1": 1,
     "FEATURE_2": 1,
+    "FEATURE_NAV_SEGMENT": 1 if long_enabled else 0,
+    "FEATURE_NAV_SEGMENT_UPDATE": 1 if long_enabled else 0,
+    "FEATURE_NAV_PROFILE": 1 if long_enabled else 0,
   }
 
   return packer.make_can_msg("ADAS_DRV_INTERCEPT_OPT", CAN.ACAN, values)
@@ -74,7 +85,22 @@ def create_lfahda_cluster(packer, CAN, msg_1e0, enabled, lfa_icon):
   return packer.make_can_msg("LFAHDA_CLUSTER", CAN.ECAN, values)
 
 
-def create_adrv_0x1ea(packer, CAN, msg_1ea, lc_usm, lat_active):
+def adas_drv_lead_slots(scc_control, msg_1ea) -> tuple[tuple[float, float] | None, dict[str, tuple[float, float]]]:
+  ecu_lead = None
+  if scc_control and scc_control["ACC_ObjDist"] < LEAD_DISTANCE_MAX:
+    ecu_lead = (scc_control["ACC_ObjDist"], scc_control["SET_ME_TMP_64"] * SCC_LAT_POS_SCALE + SCC_LAT_POS_OFFSET)
+
+  s = {k: int(v) for k, v in msg_1ea.items()}
+  slots = {
+    "FRONT_LEFT": ((s["NEW_SIGNAL_2"] | s["NEW_SIGNAL_3"] << 2 | s["NEW_SIGNAL_23"] << 10) * 0.1,
+                   -(s["NEW_SIGNAL_4"] | s["NEW_SIGNAL_25"] << 6) * 0.1),
+    "FRONT_RIGHT": ((s["NEW_SIGNAL_6"] | s["NEW_SIGNAL_7"] << 5 | s["NEW_SIGNAL_27"] << 10) * 0.1,
+                    (s["NEW_SIGNAL_8"] | s["NEW_SIGNAL_28"] << 7) * 0.1),
+  }
+  return ecu_lead, {slot: v for slot, v in slots.items() if v[0] > 0}
+
+
+def create_adrv_0x1ea(packer, CAN, msg_1ea, lc_usm, lat_active, hidden_slot):
   values = {k: v for k, v in msg_1ea.items() if k != "COUNTER"}
 
   values.update({
@@ -82,6 +108,12 @@ def create_adrv_0x1ea(packer, CAN, msg_1ea, lc_usm, lat_active):
     "NEW_SIGNAL_1": 1 if lat_active else 0,
     "NEW_SIGNAL_21": 0,
   })
+
+  if hidden_slot == "FRONT_LEFT":
+    values.update(ADRV_0X1EA_SLOTS[hidden_slot])
+    values["NEW_SIGNAL_5"] = int(msg_1ea["NEW_SIGNAL_5"]) & 0x2
+  elif hidden_slot == "FRONT_RIGHT":
+    values.update(ADRV_0X1EA_SLOTS[hidden_slot])
 
   return packer.make_can_msg("ADRV_0x1ea", CAN.ECAN, values)
 
@@ -97,6 +129,7 @@ class AdasDrvInterceptorCarState:
     self.lkas = {}
     self.msg_1e0 = {}
     self.adas_drv_1ea = {}
+    self.adas_drv_scc = {}
     self.adas_drv_lc_usm = 2
 
   def update_adas_drv_interceptor(self, CP: structs.CarParams, CP_SP: structs.CarParamsSP, can_parsers: dict[StrEnum, CANParser]) -> None:
@@ -114,6 +147,8 @@ class AdasDrvInterceptorCarState:
       lc_usm = (int(self.adas_drv_1ea["SET_ME_1C"]) >> 2) & 0x7 if self.adas_drv_1ea else LC_FUNC_ERROR
       if lc_usm != LC_FUNC_ERROR:
         self.adas_drv_lc_usm = lc_usm
+      if CP.openpilotLongitudinalControl:
+        self.adas_drv_scc = copy.copy(cp_adas.vl["SCC_CONTROL"])
 
 
 class AdasDrvInterceptorCarController:
@@ -122,6 +157,8 @@ class AdasDrvInterceptorCarController:
   packer: CANPacker
   frame: int
   lfa_icon: int
+  lead_hidden_slot: str | None
+  update_lead_handover: Callable[..., None]
 
   def __init__(self, CP_SP: structs.CarParamsSP):
     self.adas_drv_interceptor = bool(CP_SP.flags & HyundaiFlagsSP.ADAS_ECU_INTERCEPTOR)
@@ -148,7 +185,7 @@ class AdasDrvInterceptorCarController:
     lfa_button = self.adas_drv_lfa_press(hud)
 
     can_sends = [
-      create_intercept_msg(self.packer, self.CAN),
+      create_intercept_msg(self.packer, self.CAN, self.CP.openpilotLongitudinalControl),
       create_lfa(self.packer, self.CAN, CS.adas_drv_lfa, CC.latActive, apply_steer_req, apply_torque, lfa_button),
       create_lkas(self.packer, self.CP, self.CAN, CS.lkas, apply_steer_req, apply_torque, lfa_button),
     ]
@@ -156,6 +193,9 @@ class AdasDrvInterceptorCarController:
     if self.frame % 5 == 0 and not self.adas_drv_ccnc:
       can_sends.append(create_lfahda_cluster(self.packer, self.CAN, CS.msg_1e0, CC.enabled, self.lfa_icon))
       if CS.adas_drv_1ea:
-        can_sends.append(create_adrv_0x1ea(self.packer, self.CAN, CS.adas_drv_1ea, CS.adas_drv_lc_usm, CC.latActive))
+        if self.CP.openpilotLongitudinalControl:
+          self.update_lead_handover(*adas_drv_lead_slots(CS.adas_drv_scc, CS.adas_drv_1ea), 5 * DT_CTRL)
+        can_sends.append(create_adrv_0x1ea(self.packer, self.CAN, CS.adas_drv_1ea, CS.adas_drv_lc_usm, CC.latActive,
+                                           self.lead_hidden_slot))
 
     return can_sends

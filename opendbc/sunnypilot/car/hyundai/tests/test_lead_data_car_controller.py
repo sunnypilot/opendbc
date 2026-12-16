@@ -23,7 +23,7 @@ def make_carcontrolsp(leadDistance=10.0, leadRelSpeed=0.0, leadVisible=True):
 
 class TestLeadDataCarController(unittest.TestCase):
   def test_update_object_gap(self):
-    ctrl = LeadDataCarController(make_carparams())
+    ctrl = LeadDataCarController(make_carparams(), structs.CarParamsSP())
     # Initial value should be 0
     self.assertEqual(ctrl.object_gap, 0)
 
@@ -43,14 +43,14 @@ class TestLeadDataCarController(unittest.TestCase):
     self.assertEqual(ctrl.object_gap, 0)
 
   def test_update_lead_visible_hysteresis(self):
-    ctrl = LeadDataCarController(make_carparams())
+    ctrl = LeadDataCarController(make_carparams(), structs.CarParamsSP())
     ctrl._update_lead_visible_hysteresis(True)
     self.assertIsInstance(ctrl.lead_visible, bool)
     ctrl._update_lead_visible_hysteresis(False)
     self.assertIsInstance(ctrl.lead_visible, bool)
 
   def test_update(self):
-    ctrl = LeadDataCarController(make_carparams())
+    ctrl = LeadDataCarController(make_carparams(), structs.CarParamsSP())
     sp = make_carcontrolsp(leadDistance=25, leadRelSpeed=-0.5, leadVisible=True)
     ctrl.update_lead_data(sp)
     self.assertEqual(ctrl.lead_distance, 25)
@@ -58,7 +58,7 @@ class TestLeadDataCarController(unittest.TestCase):
     self.assertIsInstance(ctrl.lead_visible, bool)
 
   def test_lead_data_can(self):
-    ctrl = LeadDataCarController(make_carparams())
+    ctrl = LeadDataCarController(make_carparams(), structs.CarParamsSP())
     ctrl.object_gap = 1
     ctrl.lead_distance = 10
     ctrl.lead_rel_speed = -0.3
@@ -68,7 +68,7 @@ class TestLeadDataCarController(unittest.TestCase):
     self.assertEqual(ld.object_rel_gap, 2)
 
   def test_lead_data_canfd(self):
-    ctrl = LeadDataCarController(make_carparams(HyundaiFlags.CANFD))
+    ctrl = LeadDataCarController(make_carparams(HyundaiFlags.CANFD), structs.CarParamsSP())
     ctrl.object_gap = 1
     ctrl.lead_distance = 10
     ctrl.lead_rel_speed = 1.0
