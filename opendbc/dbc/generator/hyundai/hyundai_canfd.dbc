@@ -312,7 +312,7 @@ BO_ 354 CCNC_0x162: 32 CCNC
  SG_ ZEROS_2 : 56|8@1+ (1,0) [0|255] "" XXX
  SG_ LEAD : 64|5@1+ (1,0) [0|31] "" XXX
  SG_ LEAD_DISTANCE : 69|11@1+ (0.1,0) [0|204.7] "m" XXX
- SG_ LEAD_LATERAL : 80|7@1+ (0.1,0) [0|127] "m" XXX
+ SG_ LEAD_LATERAL : 80|7@1- (0.1,0) [-6.4|6.3] "m" XXX
  SG_ ZEROS_3 : 87|1@0+ (1,0) [0|1] "" XXX
  SG_ LEAD_ALT : 88|5@1+ (1,0) [0|31] "" XXX
  SG_ LEAD_ALT_DISTANCE : 93|11@1+ (0.1,0) [0|204.7] "m" XXX

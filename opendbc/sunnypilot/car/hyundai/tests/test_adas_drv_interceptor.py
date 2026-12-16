@@ -43,7 +43,7 @@ class TestAdasDrvInterceptor(unittest.TestCase):
           CI = self._interface((bus,), long=long)
           CI.update([])
           sends = CI.apply(structs.CarControl().as_reader(), structs.CarControlSP(), 0)[1]
-          self.assertEqual([(bus, 0x03)], [(src, dat[7]) for addr, dat, src in sends if addr == 0x1256])
+          self.assertEqual([(bus, 0x4F if long else 0x03)], [(src, dat[7]) for addr, dat, src in sends if addr == 0x1256])
 
   def test_parser(self):
     for ccnc, msg, attr in ((True, "CCNC_0x161", "msg_161"), (False, "LFAHDA_CLUSTER", "msg_1e0")):
