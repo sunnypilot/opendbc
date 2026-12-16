@@ -3,8 +3,10 @@ from dataclasses import dataclass, field
 from opendbc.car.structs import CarParams
 from opendbc.car import Bus, CarSpecs, DbcDict, PlatformConfig, Platforms
 from opendbc.car.lateral import AngleSteeringLimits
-from opendbc.car.docs_definitions import CarDocs, CarHarness, CarParts
+from opendbc.car.docs_definitions import CarDocs, CarHarness, CarParts, SupportType
 from opendbc.car.fw_query_definitions import FwQueryConfig, Request, StdQueries
+
+from opendbc.sunnypilot.car.psa.values_ext import PSAFlagsSP
 
 Ecu = CarParams.Ecu
 
@@ -27,10 +29,23 @@ class PSACarDocs(CarDocs):
 
 
 @dataclass
+class PSANonAccCarDocs(PSACarDocs):
+  package: str = "No Adaptive Cruise Control (Non-ACC)"
+  support_type: SupportType = SupportType.COMMUNITY
+  support_link: str | None = "community"
+
+
+@dataclass
 class PSAPlatformConfig(PlatformConfig):
   dbc_dict: DbcDict = field(default_factory=lambda: {
     Bus.pt: 'psa_aee2010_r3',
   })
+
+
+@dataclass
+class PSANonAccPlatformConfig(PSAPlatformConfig):
+  def init(self):
+    self.sp_flags |= PSAFlagsSP.NON_ACC
 
 
 class CAR(Platforms):

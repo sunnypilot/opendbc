@@ -3,6 +3,7 @@ import unittest
 
 from opendbc.car.structs import CarParams
 import opendbc.safety.tests.common as common
+from opendbc.sunnypilot.car.psa.values_ext import PSASafetyFlagsSP
 
 LANE_KEEP_ASSIST = 0x3F2
 class TestPsaSafetyBase(common.CarSafetyTest, common.AngleSteeringSafetyTest):
@@ -36,6 +37,10 @@ class TestPsaSafetyBase(common.CarSafetyTest, common.AngleSteeringSafetyTest):
     values = {"RVV_ACC_ACTIVATION_REQ": enable}
     return self.packer.make_can_msg_safety("HS2_DAT_MDD_CMD_452", self.ADAS_BUS, values)
 
+  def _cruise_mode_msg(self, mode):
+    # LONGITUDINAL_REGULATION_TYPE: 0 none, 1 CC, 2 limiter, 3 ACC
+    return self.packer.make_can_msg_safety("HS2_DAT_MDD_CMD_452", self.ADAS_BUS, {"LONGITUDINAL_REGULATION_TYPE": mode})
+
   def _speed_msg(self, speed):
     values = {"VITESSE_VEHICULE_ROUES": speed * 3.6}
     return self.packer.make_can_msg_safety("HS2_DYN_ABR_38D", self.MAIN_BUS, values)
@@ -61,6 +66,51 @@ class TestPsaIgnition(common.CanIgnitionSafetyTest):
 
 
 class TestPsaStockSafety(TestPsaSafetyBase):
-  pass
+  def test_acc_main_not_from_cruise_mode(self):
+    for mode in (0, 1, 2, 3):
+      self._rx(self._cruise_mode_msg(mode))
+      self.assertFalse(self.safety.get_acc_main_on(), mode)
+
+  def test_non_acc_flag_cleared_on_init(self):
+    self.safety.set_current_safety_param_sp(PSASafetyFlagsSP.NON_ACC)
+    self.safety.set_safety_hooks(self.SAFETY_MODEL, self.SAFETY_PARAM)
+    self.safety.set_current_safety_param_sp(0)
+    self.safety.set_safety_hooks(self.SAFETY_MODEL, self.SAFETY_PARAM)
+    self._rx(self._cruise_mode_msg(1))
+    self.assertFalse(self.safety.get_acc_main_on())
+
+
+class TestPsaNonACCSafety(TestPsaSafetyBase):
+  def setUp(self):
+    self._safety_param_sp = PSASafetyFlagsSP.NON_ACC
+    super().setUp()
+
+  def _pcm_status_msg(self, enable):
+    # CC can only be engaged with cruise mode CC selected
+    values = {"RVV_ACC_ACTIVATION_REQ": enable, "LONGITUDINAL_REGULATION_TYPE": 1}
+    return self.packer.make_can_msg_safety("HS2_DAT_MDD_CMD_452", self.ADAS_BUS, values)
+
+  def _acc_state_msg(self, enabled):
+    # mode only, the activation bit stays 0: in the car both are in the same frame
+    return self._cruise_mode_msg(1 if enabled else 0)
+
+  def test_acc_main_from_cruise_mode(self):
+    for mode in (0, 1, 2, 3, 1, 0):
+      self._rx(self._cruise_mode_msg(mode))
+      self.assertEqual(mode == 1, self.safety.get_acc_main_on(), mode)
+
+  def test_mads_lateral_follows_cruise_mode(self):
+    self.safety.set_mads_params(True, False, False)
+    self._rx(self._cruise_mode_msg(0))
+    self._rx(self._cruise_mode_msg(1))
+    self.assertTrue(self.safety.get_controls_allowed_lateral())
+    for off_mode in (2, 0):
+      self._rx(self._cruise_mode_msg(1))
+      self.assertTrue(self.safety.get_controls_allowed_lateral())
+      self._rx(self._cruise_mode_msg(off_mode))
+      self.assertFalse(self.safety.get_controls_allowed_lateral(), off_mode)
+      self._rx(self._cruise_mode_msg(0))
+
+
 if __name__ == "__main__":
     unittest.main()
