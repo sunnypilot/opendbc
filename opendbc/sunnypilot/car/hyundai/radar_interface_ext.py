@@ -12,41 +12,43 @@ from opendbc.sunnypilot.car.hyundai.values import HyundaiFlagsSP
 Ecu = structs.CarParams.Ecu
 
 
-class RadarTrackLayout(NamedTuple):
+class RadarTracks(NamedTuple):
   dbc: str
-  addrs: range
-  size: int
-  slots: tuple[str, ...]
+  start_addr: int
+  msg_count: int
+  slots: tuple[str, ...]  # tracks per message
   state: str
-  valid_states: tuple[int, ...]
+  valid_states: tuple[int, ...]  # measured, coasted
 
 
-# 3 = measured, 4 = coasted
-LAYOUT_3A5 = RadarTrackLayout("hyundai_radar_3a5_3c4_generated", range(0x3A5, 0x3A5 + 32), 24, ("",), "STATE", (3, 4))
-# 2 = measured, 3 = coasted
-LAYOUT_210 = RadarTrackLayout("hyundai_radar_210_21f_generated", range(0x210, 0x210 + 16), 32, ("1_", "2_"), "STATE_ALT", (2, 3))
+RADAR_TRACKS_210 = RadarTracks("hyundai_radar_210_21f_generated", 0x210, 16, ("1_", "2_"), "STATE_ALT", (2, 3))
+RADAR_TRACKS_3A5 = RadarTracks("hyundai_radar_3a5_3c4_generated", 0x3A5, 32, ("",), "STATE", (3, 4))
 
 # camera SCC platforms whose tracks were checked against the camera's own lead
-RADAR_TRACK_LAYOUTS: dict[str, RadarTrackLayout] = {
-  CAR.HYUNDAI_TUCSON_4TH_GEN: LAYOUT_210,
-  CAR.HYUNDAI_SANTA_CRUZ_1ST_GEN: LAYOUT_210,
-  CAR.KIA_SPORTAGE_5TH_GEN: LAYOUT_210,
-  CAR.KIA_EV6: LAYOUT_210,
-  CAR.GENESIS_GV60_EV_1ST_GEN: LAYOUT_210,
-  CAR.HYUNDAI_IONIQ_5: LAYOUT_210,
-  CAR.KIA_CARNIVAL_4TH_GEN: LAYOUT_3A5,
-  CAR.KIA_K4_2025: LAYOUT_3A5,
-  CAR.HYUNDAI_KONA_2ND_GEN: LAYOUT_3A5,
-  CAR.HYUNDAI_SONATA_2024: LAYOUT_3A5,
-  CAR.HYUNDAI_IONIQ_6: LAYOUT_3A5,
-  CAR.KIA_K5_2025: LAYOUT_3A5,
-  CAR.KIA_NIRO_EV_2ND_GEN: LAYOUT_3A5,
-  CAR.KIA_NIRO_HEV_2ND_GEN: LAYOUT_3A5,
-  CAR.KIA_SORENTO_2024: LAYOUT_3A5,
+RADAR_TRACKS: dict[str, RadarTracks] = {
+  CAR.HYUNDAI_TUCSON_4TH_GEN: RADAR_TRACKS_210,
+  CAR.HYUNDAI_SANTA_CRUZ_1ST_GEN: RADAR_TRACKS_210,
+  CAR.KIA_SPORTAGE_5TH_GEN: RADAR_TRACKS_210,
+  CAR.KIA_EV6: RADAR_TRACKS_210,
+  CAR.GENESIS_GV60_EV_1ST_GEN: RADAR_TRACKS_210,
+  CAR.HYUNDAI_IONIQ_5: RADAR_TRACKS_210,
+  CAR.KIA_CARNIVAL_4TH_GEN: RADAR_TRACKS_3A5,
+  CAR.KIA_K4_2025: RADAR_TRACKS_3A5,
+  CAR.HYUNDAI_KONA_2ND_GEN: RADAR_TRACKS_3A5,
+  CAR.HYUNDAI_SONATA_2024: RADAR_TRACKS_3A5,
+  CAR.HYUNDAI_IONIQ_6: RADAR_TRACKS_3A5,
+  CAR.KIA_K5_2025: RADAR_TRACKS_3A5,
+  CAR.KIA_NIRO_EV_2ND_GEN: RADAR_TRACKS_3A5,
+  CAR.KIA_NIRO_HEV_2ND_GEN: RADAR_TRACKS_3A5,
+  CAR.KIA_SORENTO_2024: RADAR_TRACKS_3A5,
 }
 
 
-def radar_lat_sign(car_fw) -> float | None:
+def radar_track_addrs(tracks: RadarTracks) -> range:
+  return range(tracks.start_addr, tracks.start_addr + tracks.msg_count)
+
+
+def radar_lat_sign(car_fw) -> float:
   # LAT_DIST direction is per radar: "NX4__ ..." radars are positive right, "CV1_ RDR ..." radars positive left
   for fw in car_fw:
     if fw.ecu != Ecu.fwdRadar or not fw.fwVersion.startswith(b"\xf1\x00"):
@@ -56,7 +58,7 @@ def radar_lat_sign(car_fw) -> float | None:
       return 1.0
     if tokens and tokens[0].endswith(b"__"):
       return -1.0
-  return None
+  return 0.0
 
 
 def _decode_only(cp: CANParser, signals: tuple[str, ...]) -> CANParser:
@@ -78,17 +80,12 @@ class RadarInterfaceExt(EsccRadarInterfaceBase):
     self.CP_SP = CP_SP
 
     self.track_id = 0
-    layout = RADAR_TRACK_LAYOUTS.get(CP.carFingerprint) if CP_SP.flags & HyundaiFlagsSP.RADAR_TRACKS else None
-    lat_sign = radar_lat_sign(CP.carFw)
-    self.tracks = (layout, lat_sign) if layout is not None and lat_sign is not None else None
-
-  @property
-  def use_radar_tracks(self) -> bool:
-    return self.tracks is not None
+    self.lat_sign = radar_lat_sign(CP.carFw)
+    self.tracks = RADAR_TRACKS.get(CP.carFingerprint) if CP_SP.flags & HyundaiFlagsSP.RADAR_TRACKS and self.lat_sign else None
 
   @property
   def use_radar_interface_ext(self) -> bool:
-    return self.use_escc or self.use_radar_tracks or self.CP.flags & (HyundaiFlags.CAMERA_SCC | HyundaiFlags.CANFD_CAMERA_SCC)
+    return self.use_escc or self.tracks is not None or self.CP.flags & (HyundaiFlags.CAMERA_SCC | HyundaiFlags.CANFD_CAMERA_SCC)
 
   def get_msg_src(self) -> str:
     if self.use_escc:
@@ -97,10 +94,10 @@ class RadarInterfaceExt(EsccRadarInterfaceBase):
 
   def get_radar_ext_can_parser(self) -> CANParser | None:
     if self.tracks is not None:
-      layout = self.tracks[0]
-      messages = [(f"RADAR_TRACK_{addr:x}", 20) for addr in layout.addrs]
-      cp = CANParser(layout.dbc, messages, CanBus(self.CP).ACAN)
-      return _decode_only(cp, tuple(slot + sig for slot in layout.slots for sig in (layout.state, "LONG_DIST", "LAT_DIST", "REL_SPEED")))
+      t = self.tracks
+      messages = [(f"RADAR_TRACK_{addr:x}", 20) for addr in radar_track_addrs(t)]
+      cp = CANParser(t.dbc, messages, CanBus(self.CP).ACAN)
+      return _decode_only(cp, tuple(slot + sig for slot in t.slots for sig in (t.state, "LONG_DIST", "LAT_DIST", "REL_SPEED")))
 
     if self.ESCC.enabled:
       lead_src, bus = "ESCC", 0
@@ -115,7 +112,7 @@ class RadarInterfaceExt(EsccRadarInterfaceBase):
 
   def get_trigger_msg(self, default_trigger_msg) -> int:
     if self.tracks is not None:
-      return self.tracks[0].addrs[-1]
+      return self.tracks.start_addr + self.tracks.msg_count - 1
     if self.ESCC.enabled:
       return self.ESCC.trigger_msg
     if self.CP.flags & (HyundaiFlags.CAMERA_SCC | HyundaiFlags.CANFD_CAMERA_SCC):
@@ -135,7 +132,7 @@ class RadarInterfaceExt(EsccRadarInterfaceBase):
       return ret
 
     if self.tracks is not None:
-      return self.update_radar_tracks(rcp, ret, *self.tracks)
+      return self.update_radar_tracks(rcp, ret, self.tracks)
 
     for ii in range(1):
       msg_src = self.get_msg_src()
@@ -158,14 +155,14 @@ class RadarInterfaceExt(EsccRadarInterfaceBase):
     ret.points = list(self.pts.values())
     return ret
 
-  def update_radar_tracks(self, rcp: CANParser, ret: structs.RadarData, layout: RadarTrackLayout, lat_sign: float) -> structs.RadarData:
-    for addr in layout.addrs:
+  def update_radar_tracks(self, rcp: CANParser, ret: structs.RadarData, t: RadarTracks) -> structs.RadarData:
+    for addr in radar_track_addrs(t):
       msg = rcp.vl[f"RADAR_TRACK_{addr:x}"]
 
-      for i, slot in enumerate(layout.slots):
-        key = addr * len(layout.slots) + i
+      for i, slot in enumerate(t.slots):
+        key = addr * len(t.slots) + i
 
-        if msg[f"{slot}{layout.state}"] not in layout.valid_states:
+        if msg[f"{slot}{t.state}"] not in t.valid_states:
           self.pts.pop(key, None)
           continue
 
@@ -175,7 +172,7 @@ class RadarInterfaceExt(EsccRadarInterfaceBase):
           self.track_id += 1
 
         self.pts[key].dRel = msg[f"{slot}LONG_DIST"]
-        self.pts[key].yRel = lat_sign * msg[f"{slot}LAT_DIST"]
+        self.pts[key].yRel = self.lat_sign * msg[f"{slot}LAT_DIST"]
         self.pts[key].vRel = msg[f"{slot}REL_SPEED"]
 
     ret.points = list(self.pts.values())
