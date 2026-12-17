@@ -16,36 +16,51 @@ class RadarTracks(NamedTuple):
   dbc: str
   start_addr: int
   msg_count: int
+  msg_size: int
   slots: tuple[str, ...]  # tracks per message
   state: str
   valid_states: tuple[int, ...]  # measured, coasted
 
 
-RADAR_TRACKS_210 = RadarTracks("hyundai_radar_210_21f_generated", 0x210, 16, ("1_", "2_"), "STATE_ALT", (2, 3))
-RADAR_TRACKS_3A5 = RadarTracks("hyundai_radar_3a5_3c4_generated", 0x3A5, 32, ("",), "STATE", (3, 4))
+RADAR_TRACKS_210 = RadarTracks("hyundai_radar_210_21f_generated", 0x210, 16, 32, ("1_", "2_"), "STATE_ALT", (2, 3))
+RADAR_TRACKS_3A5 = RadarTracks("hyundai_radar_3a5_3c4_generated", 0x3A5, 32, 24, ("",), "STATE", (3, 4))
 
-# camera SCC platforms whose tracks were checked against the camera's own lead
-RADAR_TRACKS: dict[str, RadarTracks] = {
-  CAR.HYUNDAI_TUCSON_4TH_GEN: RADAR_TRACKS_210,
-  CAR.HYUNDAI_SANTA_CRUZ_1ST_GEN: RADAR_TRACKS_210,
-  CAR.KIA_SPORTAGE_5TH_GEN: RADAR_TRACKS_210,
-  CAR.KIA_EV6: RADAR_TRACKS_210,
-  CAR.GENESIS_GV60_EV_1ST_GEN: RADAR_TRACKS_210,
-  CAR.HYUNDAI_IONIQ_5: RADAR_TRACKS_210,
-  CAR.KIA_CARNIVAL_4TH_GEN: RADAR_TRACKS_3A5,
-  CAR.KIA_K4_2025: RADAR_TRACKS_3A5,
-  CAR.HYUNDAI_KONA_2ND_GEN: RADAR_TRACKS_3A5,
-  CAR.HYUNDAI_SONATA_2024: RADAR_TRACKS_3A5,
-  CAR.HYUNDAI_IONIQ_6: RADAR_TRACKS_3A5,
-  CAR.KIA_K5_2025: RADAR_TRACKS_3A5,
-  CAR.KIA_NIRO_EV_2ND_GEN: RADAR_TRACKS_3A5,
-  CAR.KIA_NIRO_HEV_2ND_GEN: RADAR_TRACKS_3A5,
-  CAR.KIA_SORENTO_2024: RADAR_TRACKS_3A5,
+# family and LAT_DIST sign checked against the camera's lead on a route
+RADAR_TRACKS_PLATFORMS = {
+  CAR.HYUNDAI_TUCSON_4TH_GEN,
+  CAR.HYUNDAI_SANTA_CRUZ_1ST_GEN,
+  CAR.KIA_SPORTAGE_5TH_GEN,
+  CAR.KIA_EV6,
+  CAR.GENESIS_GV60_EV_1ST_GEN,
+  CAR.HYUNDAI_IONIQ_5,
+  CAR.KIA_CARNIVAL_4TH_GEN,
+  CAR.KIA_K4_2025,
+  CAR.HYUNDAI_KONA_2ND_GEN,
+  CAR.HYUNDAI_SONATA_2024,
+  CAR.HYUNDAI_IONIQ_6,
+  CAR.KIA_K5_2025,
+  CAR.KIA_NIRO_EV_2ND_GEN,
+  CAR.KIA_NIRO_HEV_2ND_GEN,
+  CAR.KIA_SORENTO_2024,
 }
 
 
 def radar_track_addrs(tracks: RadarTracks) -> range:
   return range(tracks.start_addr, tracks.start_addr + tracks.msg_count)
+
+
+def has_radar_tracks(fingerprint: dict[int, int], tracks: RadarTracks) -> bool:
+  return all(fingerprint.get(addr) == tracks.msg_size for addr in radar_track_addrs(tracks))
+
+
+def get_radar_tracks_flags(candidate: str, fingerprint: dict[int, int], car_fw) -> int:
+  if candidate not in RADAR_TRACKS_PLATFORMS or not radar_lat_sign(car_fw):
+    return 0
+  if has_radar_tracks(fingerprint, RADAR_TRACKS_210):
+    return HyundaiFlagsSP.RADAR_TRACKS.value
+  if has_radar_tracks(fingerprint, RADAR_TRACKS_3A5):
+    return HyundaiFlagsSP.RADAR_TRACKS.value | HyundaiFlagsSP.RADAR_TRACKS_3A5.value
+  return 0
 
 
 def radar_lat_sign(car_fw) -> float:
@@ -81,7 +96,9 @@ class RadarInterfaceExt(EsccRadarInterfaceBase):
 
     self.track_id = 0
     self.lat_sign = radar_lat_sign(CP.carFw)
-    self.tracks = RADAR_TRACKS.get(CP.carFingerprint) if CP_SP.flags & HyundaiFlagsSP.RADAR_TRACKS and self.lat_sign else None
+    self.tracks = None
+    if CP_SP.flags & HyundaiFlagsSP.RADAR_TRACKS and self.lat_sign:
+      self.tracks = RADAR_TRACKS_3A5 if CP_SP.flags & HyundaiFlagsSP.RADAR_TRACKS_3A5 else RADAR_TRACKS_210
 
   @property
   def use_radar_interface_ext(self) -> bool:

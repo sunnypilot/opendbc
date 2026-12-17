@@ -8,7 +8,7 @@ from opendbc.car.car_helpers import interfaces
 from opendbc.car.hyundai.values import CAR, HyundaiFlags
 from opendbc.sunnypilot.car.hyundai.escc import ESCC_MSG
 from opendbc.sunnypilot.car.hyundai.values import HyundaiFlagsSP
-from opendbc.sunnypilot.car.hyundai.radar_interface_ext import RADAR_TRACKS_210, RADAR_TRACKS_3A5, radar_lat_sign, radar_track_addrs
+from opendbc.sunnypilot.car.hyundai.radar_interface_ext import RADAR_TRACKS_210, RADAR_TRACKS_3A5, RADAR_TRACKS_PLATFORMS, radar_lat_sign, radar_track_addrs
 
 ESCC_CARS = [
   (CAR.HYUNDAI_ELANTRA_2021, ESCC_MSG),
@@ -156,27 +156,39 @@ class TestRadarTracks(unittest.TestCase):
     for version, sign in ((FW_RIGHT, -1.0), (FW_LEFT, 1.0), (b'\xf1\x00JK1_ SCC FHCUP      1.00 1.02 99110-AR200         ', 0.0)):
       self.assertEqual(radar_lat_sign(_radar_fw(version)), sign)
 
+  @parameterized("car_name", [c for c in CAR if c.config.flags & HyundaiFlags.CANFD])
+  def test_detection_all_canfd(self, car_name):
+    # every verified camera SCC platform picks its family from the fingerprint
+    for tracks in (RADAR_TRACKS_210, RADAR_TRACKS_3A5):
+      RD = self._setup(car_name, _fingerprint(tracks), _radar_fw(FW_LEFT))
+      expected = tracks if RD.CP.flags & HyundaiFlags.CANFD_CAMERA_SCC and car_name in RADAR_TRACKS_PLATFORMS else None
+      self.assertEqual(RD.tracks, expected)
+      self.assertEqual(bool(RD.CP_SP.flags & HyundaiFlagsSP.RADAR_TRACKS), expected is not None)
+
   def test_detection(self):
-    ccnc = {0x161: 32, 0x162: 32}
     partial = _fingerprint()
     partial[1][RADAR_TRACKS_210.start_addr] = 32
+    wrong_size = _fingerprint()
+    wrong_size[1].update({addr: 8 for addr in radar_track_addrs(RADAR_TRACKS_210)})
     cases = [
-      (CAR.HYUNDAI_TUCSON_4TH_GEN, _fingerprint(RADAR_TRACKS_210), FW_RIGHT, True),
-      (CAR.HYUNDAI_SONATA_2024, _fingerprint(RADAR_TRACKS_3A5), FW_LEFT, True),
       # ccNC without HDA II switches radar SCC to camera SCC before detection
-      (CAR.KIA_CARNIVAL_4TH_GEN, _fingerprint(RADAR_TRACKS_3A5, ccnc), FW_LEFT, True),
-      (CAR.KIA_CARNIVAL_4TH_GEN, _fingerprint(RADAR_TRACKS_3A5), FW_LEFT, False),
-      (CAR.HYUNDAI_TUCSON_4TH_GEN, _fingerprint(), FW_RIGHT, False),
-      (CAR.HYUNDAI_TUCSON_4TH_GEN, partial, FW_RIGHT, False),
-      (CAR.HYUNDAI_TUCSON_4TH_GEN, _fingerprint(RADAR_TRACKS_210), None, False),
-      (CAR.HYUNDAI_STARIA_4TH_GEN, _fingerprint(RADAR_TRACKS_210), FW_LEFT, False),
-      (CAR.KIA_EV6, _fingerprint(RADAR_TRACKS_210, {0x50: 16}), FW_LEFT, False),
+      (CAR.KIA_CARNIVAL_4TH_GEN, _fingerprint(RADAR_TRACKS_3A5, {0x161: 32, 0x162: 32}), FW_LEFT, RADAR_TRACKS_3A5),
+      (CAR.KIA_CARNIVAL_4TH_GEN, _fingerprint(RADAR_TRACKS_3A5), FW_LEFT, None),
+      (CAR.HYUNDAI_TUCSON_4TH_GEN, _fingerprint(), FW_RIGHT, None),
+      (CAR.HYUNDAI_TUCSON_4TH_GEN, partial, FW_RIGHT, None),
+      (CAR.HYUNDAI_TUCSON_4TH_GEN, wrong_size, FW_RIGHT, None),
+      (CAR.HYUNDAI_TUCSON_4TH_GEN, _fingerprint(RADAR_TRACKS_210), None, None),
+      (CAR.GENESIS_GV70_1ST_GEN, _fingerprint(RADAR_TRACKS_3A5), b'\xf1\x00JK1_ SCC FHCUP      1.00 1.02 99110-AR200         ', None),
+      # not route-verified: US4_ RDR, 210 family
+      (CAR.HYUNDAI_STARIA_4TH_GEN, _fingerprint(RADAR_TRACKS_210), FW_LEFT, None),
+      # HDA II: LKA steering
+      (CAR.KIA_EV6, _fingerprint(RADAR_TRACKS_210, {0x50: 16}), FW_LEFT, None),
     ]
-    for car_name, fingerprint, fw, detected in cases:
-      with self.subTest(car_name=car_name, detected=detected):
+    for car_name, fingerprint, fw, tracks in cases:
+      with self.subTest(car_name=car_name, tracks=tracks):
         RD = self._setup(car_name, fingerprint, _radar_fw(fw) if fw else [])
-        self.assertEqual(bool(RD.CP_SP.flags & HyundaiFlagsSP.RADAR_TRACKS), detected)
-        self.assertEqual(RD.tracks is not None, detected)
+        self.assertEqual(RD.tracks, tracks)
+        self.assertEqual(bool(RD.CP_SP.flags & HyundaiFlagsSP.RADAR_TRACKS), tracks is not None)
 
   @parameterized("car_name, tracks, fw, y_rel", [(CAR.HYUNDAI_TUCSON_4TH_GEN, RADAR_TRACKS_210, FW_RIGHT, 1.5),
                                                   (CAR.HYUNDAI_SONATA_2024, RADAR_TRACKS_3A5, FW_LEFT, -1.5)])

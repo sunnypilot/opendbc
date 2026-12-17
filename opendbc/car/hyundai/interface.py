@@ -10,7 +10,7 @@ from opendbc.car.hyundai.radar_interface import RadarInterface
 
 from opendbc.sunnypilot.car.hyundai.escc import ESCC_MSG
 from opendbc.sunnypilot.car.hyundai.longitudinal.helpers import get_longitudinal_tune
-from opendbc.sunnypilot.car.hyundai.radar_interface_ext import RADAR_TRACKS, radar_lat_sign, radar_track_addrs
+from opendbc.sunnypilot.car.hyundai.radar_interface_ext import get_radar_tracks_flags
 from opendbc.sunnypilot.car.hyundai.values import HyundaiFlagsSP, HyundaiSafetyFlagsSP
 
 ButtonType = structs.CarState.ButtonEvent.Type
@@ -249,10 +249,8 @@ class CarInterface(CarInterfaceBase):
     ret.intelligentCruiseButtonManagementAvailable = not (stock_cp.flags & HyundaiFlags.CANFD_ALT_BUTTONS)
 
     # after the ccNC camera SCC switch above
-    tracks = RADAR_TRACKS.get(candidate)
-    if stock_cp.flags & HyundaiFlags.CANFD_CAMERA_SCC and tracks and radar_lat_sign(car_fw) and \
-       all(addr in fingerprint[CAN.ACAN] for addr in radar_track_addrs(tracks)):
-      ret.flags |= HyundaiFlagsSP.RADAR_TRACKS.value
+    if stock_cp.flags & HyundaiFlags.CANFD_CAMERA_SCC:
+      ret.flags |= get_radar_tracks_flags(candidate, fingerprint[CAN.ACAN], car_fw)
 
     return ret
 
