@@ -188,7 +188,7 @@ class TestRadarTracks(unittest.TestCase):
       (tucson, _radar_tracks_fingerprint(LAYOUT_3A5), _radar_fw(FW_RIGHT)),
       (tucson, _radar_tracks_fingerprint(), []),
       (CAR.KIA_EV6, hda2, _radar_fw(FW_LEFT)),
-      (CAR.HYUNDAI_IONIQ_5, _radar_tracks_fingerprint(LAYOUT_3A5), _radar_fw(FW_LEFT)),
+      (CAR.HYUNDAI_STARIA_4TH_GEN, _radar_tracks_fingerprint(LAYOUT_3A5), _radar_fw(FW_LEFT)),
     ]
     for car_name, fingerprint, fw in cases:
       RD, CP = self._setup(car_name, fingerprint, fw)
