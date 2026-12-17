@@ -15,6 +15,7 @@ class HyundaiSafetyFlagsSP:
   HAS_LDA_BUTTON = 4
   NON_SCC = 8
   CCNC = 16
+  ADAS_DRV_ECU_INTERCEPTOR = 32
 
 
 class HyundaiFlagsSP(IntFlag):
@@ -33,3 +34,4 @@ class HyundaiFlagsSP(IntFlag):
   SPEED_LIMIT_AVAILABLE = 2 ** 9  # platforms with speed limit data available
   HAS_LKAS12 = 2 ** 10
   CCNC = 2 ** 11
+  ADAS_ECU_INTERCEPTOR = 2 ** 15

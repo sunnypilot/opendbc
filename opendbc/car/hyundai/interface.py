@@ -194,6 +194,9 @@ class CarInterface(CarInterfaceBase):
 
       if any(0x161 in fingerprint[b] and 0x162 in fingerprint[b] for b in (CAN.ECAN, CAN.CAM)):
         ret.flags |= HyundaiFlagsSP.CCNC.value
+
+      if lka_steering and 0x1258 in fingerprint[0]:
+        ret.flags |= HyundaiFlagsSP.ADAS_ECU_INTERCEPTOR.value
     else:
       # Detect smartMDPS, which bypasses EPS low-speed lockout, allowing sunnypilot to send steering commands down to 0
       if 0x2AA in fingerprint[0]:
@@ -225,6 +228,15 @@ class CarInterface(CarInterfaceBase):
       if 0x1cf not in fingerprint[CAN.ECAN]:
         stock_cp.flags |= HyundaiFlags.CANFD_ALT_BUTTONS.value
         stock_cp.safetyConfigs[-1].safetyParam |= HyundaiSafetyFlags.CANFD_ALT_BUTTONS.value
+
+    if ret.flags & HyundaiFlagsSP.ADAS_ECU_INTERCEPTOR:
+      ret.safetyParam |= HyundaiSafetyFlagsSP.ADAS_DRV_ECU_INTERCEPTOR
+      if ret.flags & HyundaiFlagsSP.CCNC:
+        ret.safetyParam |= HyundaiSafetyFlagsSP.CCNC
+      stock_cp.alphaLongitudinalAvailable = False
+      stock_cp.openpilotLongitudinalControl = False
+      stock_cp.pcmCruise = True
+      stock_cp.safetyConfigs[-1].safetyParam &= ~HyundaiSafetyFlags.LONG.value
 
     if ret.flags & HyundaiFlagsSP.NON_SCC:
       stock_cp.alphaLongitudinalAvailable = False
