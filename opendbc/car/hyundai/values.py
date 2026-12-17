@@ -717,6 +717,11 @@ class CAR(Platforms):
     CarSpecs(wheelbase=2.83, steerRatio=15.0),
     flags=HyundaiFlags.CHECKSUM_CRC8 | HyundaiFlags.CAMERA_SCC | HyundaiFlags.ALT_LIMITS,
   )
+  GENESIS_G70_2026 = HyundaiPlatformConfig(
+    [HyundaiCarDocs("Genesis G70 2026", "All", car_parts=CarParts.common([CarHarness.hyundai_l]))],
+    CarSpecs(wheelbase=2.83, steerRatio=14.84),
+    flags=HyundaiFlags.CHECKSUM_CRC8 | HyundaiFlags.CAMERA_SCC,
+  )
 
 
 class Buttons:

@@ -874,6 +874,16 @@
     ],
     "package": "All"
   },
+  "Genesis G70 2026": {
+    "platform": "GENESIS_G70_2026",
+    "make": "Genesis",
+    "brand": "hyundai",
+    "model": "G70",
+    "year": [
+      "2026"
+    ],
+    "package": "All"
+  },
   "Genesis G80 2017": {
     "platform": "HYUNDAI_GENESIS",
     "make": "Genesis",
