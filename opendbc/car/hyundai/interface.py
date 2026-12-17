@@ -216,6 +216,14 @@ class CarInterface(CarInterfaceBase):
         stock_cp.safetyConfigs[-1].safetyParam |= HyundaiSafetyFlags.CAMERA_SCC.value
         stock_cp.radarUnavailable = False
 
+    # camera SCC long disables no ECU, so a radar that refuses the disable does not block it
+    if stock_cp.flags & HyundaiFlags.CANFD_CAMERA_SCC and stock_cp.flags & HyundaiFlags.CANFD_NO_RADAR_DISABLE:
+      stock_cp.alphaLongitudinalAvailable = True
+      stock_cp.openpilotLongitudinalControl = alpha_long
+      stock_cp.pcmCruise = not alpha_long
+      if alpha_long:
+        stock_cp.safetyConfigs[-1].safetyParam |= HyundaiSafetyFlags.LONG.value
+
     if ret.flags & HyundaiFlagsSP.CCNC and lka_steering:
       # this needs to be figured out for ccNC cars with an ADAS Driving ECU
       stock_cp.alphaLongitudinalAvailable = False
