@@ -578,6 +578,7 @@ static void speed_mismatch_check(const float speed_2) {
   const int speed_delta = ROUND(speed_2 * VEHICLE_SPEED_FACTOR) - safety.vehicle_speed.values[0];
   if (safety_max_limit_check(speed_delta, MAX_SPEED_DELTA, -MAX_SPEED_DELTA)) {
     exit_controls();
+    mads_exit_controls(MADS_DISENGAGE_REASON_SPEED_MISMATCH);
   }
 }
 
