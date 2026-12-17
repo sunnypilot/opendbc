@@ -405,5 +405,7 @@ routes = [
   CarTestRoute("97ca61196eb73e0d/000001cf--44d7ac5bbd", HYUNDAI.HYUNDAI_KONA_2ND_GEN, segment=4),  # 2024 hybrid, ccNC, LFA steering
   CarTestRoute("97ca61196eb73e0d/000001ce--5d54b9e55d", HYUNDAI.HYUNDAI_KONA_2ND_GEN, segment=1),  # 2024 hybrid, ccNC, LFA steering, openpilot longitudinal
   CarTestRoute("a6310918f9699ef5/00000007--59f2f1307d", HYUNDAI.GENESIS_G70_2024, segment=36),  # Camera SCC, MDPS12 Bus 2
+  CarTestRoute("3009d299eab0a822/000002d7--c7ad5ae885", HYUNDAI.GENESIS_G70_2026, segment=5),  # 2026, camera SCC, LKAS steering
+  CarTestRoute("3009d299eab0a822/00000001--608497adcc", HYUNDAI.GENESIS_G70_2026, segment=4),  # 2026, camera SCC, LKAS steering, openpilot longitudinal
   CarTestRoute("8bae07514ce06ad4/00000008--9f43d90441", CHRYSLER.RAM_HD_5TH_GEN),  # 2024 Ram HD with alt cruise buttons
 ]
