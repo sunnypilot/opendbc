@@ -476,6 +476,16 @@
     ],
     "package": "Adaptive Cruise Control (ACC)"
   },
+  "Citroen Berlingo Non-ACC 2025": {
+    "platform": "PSA_CITROEN_BERLINGO_NON_ACC",
+    "make": "Citroen",
+    "brand": "psa",
+    "model": "Berlingo Non-ACC",
+    "year": [
+      "2025"
+    ],
+    "package": "No Adaptive Cruise Control (Non-ACC)"
+  },
   "comma body": {
     "platform": "COMMA_BODY",
     "make": "comma",
