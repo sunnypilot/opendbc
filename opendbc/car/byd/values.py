@@ -90,6 +90,7 @@ class ModelYear(StrEnum):
   P_2023 = "P"
   R_2024 = "R"
   S_2025 = "S"
+  T_2026 = "T"
 
 
 @dataclass
@@ -137,10 +138,10 @@ SAFETY_PLATFORM_PARAMS: dict[str, SafetyPlatformParams] = {
 
 class CAR(Platforms):
   BYD_ATTO_3 = BydPlatformConfig(
-    [BydCarDocs("BYD Atto 3 2022-25")],
+    [BydCarDocs("BYD Atto 3 2022-26")],
     CarSpecs(wheelbase=2.72, steerRatio=17.5),
     wmis={WMI.BYD_AUTO},
-    years={ModelYear.N_2022, ModelYear.P_2023, ModelYear.R_2024, ModelYear.S_2025},
+    years={ModelYear.N_2022, ModelYear.P_2023, ModelYear.R_2024, ModelYear.S_2025, ModelYear.T_2026},
   )
 
 

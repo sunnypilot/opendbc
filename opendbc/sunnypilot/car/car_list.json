@@ -211,7 +211,7 @@
     ],
     "package": "Driver Confidence Package 2"
   },
-  "BYD Atto 3 2022-25": {
+  "BYD Atto 3 2022-26": {
     "platform": "BYD_ATTO_3",
     "make": "BYD",
     "brand": "byd",
@@ -220,7 +220,8 @@
       "2022",
       "2023",
       "2024",
-      "2025"
+      "2025",
+      "2026"
     ],
     "package": "All"
   },
