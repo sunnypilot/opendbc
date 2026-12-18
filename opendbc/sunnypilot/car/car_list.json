@@ -211,6 +211,19 @@
     ],
     "package": "Driver Confidence Package 2"
   },
+  "BYD Atto 3 2022-25": {
+    "platform": "BYD_ATTO_3",
+    "make": "BYD",
+    "brand": "byd",
+    "model": "Atto 3",
+    "year": [
+      "2022",
+      "2023",
+      "2024",
+      "2025"
+    ],
+    "package": "All"
+  },
   "Cadillac Escalade 2017": {
     "platform": "CADILLAC_ESCALADE",
     "make": "Cadillac",
