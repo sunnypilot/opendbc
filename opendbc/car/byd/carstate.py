@@ -11,6 +11,7 @@ _BUTTONS = (
   ("ACC_ON_BTN", ButtonType.cancel),
   ("DEC_DISTANCE_BTN", ButtonType.gapAdjustCruise),
   ("INC_DISTANCE_BTN", ButtonType.altButton2),
+  ("LKAS_ON_BTN", ButtonType.lkas),
 )
 _BUTTON_FRAME = (
   "SET_BTN", "RES_BTN", "LKAS_ON_BTN", "DEC_DISTANCE_BTN", "INC_DISTANCE_BTN",
@@ -20,6 +21,7 @@ from opendbc.can.parser import CANParser
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.byd.values import DBC, CarControllerParams as CCP
 from opendbc.car.interfaces import CarStateBase
+from opendbc.safety import ALTERNATIVE_EXPERIENCE
 
 GearShifter = structs.CarState.GearShifter
 
@@ -57,6 +59,7 @@ class CarState(CarStateBase):
     self.lks_enabled = True
     self.lks_btn_last = False
     self.lks_btn_rising = False
+    self.lks_allows_engage = True
     self.camera_lkas_state = 0
     self.camera_acc_state = 0
     self.acc_cmd_stock = {}
@@ -112,6 +115,8 @@ class CarState(CarStateBase):
         self.lks_enabled = not self.lks_enabled
         self.lks_btn_rising = True
       self.lks_btn_last = pressed
+    # With MADS the LKS button only toggles MADS, so the latch stops gating engagement (same in byd.h)
+    self.lks_allows_engage = self.lks_enabled or bool(self.CP.alternativeExperience & ALTERNATIVE_EXPERIENCE.ENABLE_MADS)
     # Latest 0x3B0 for counter-matched spoofs.
     self.pcm_buttons_stock = copy.copy(cp.vl["PCM_BUTTONS"])
     self.pcm_buttons_ts = cp.ts_nanos["PCM_BUTTONS"]["COUNTER"]
@@ -130,13 +135,13 @@ class CarState(CarStateBase):
           button_events.append(structs.CarState.ButtonEvent(pressed=pressed, type=btype))
           self.button_prev[name] = pressed
     # Long mode: LKS-off must cancel (pcmCruise stays false).
-    if self.lks_btn_rising and self.CP.openpilotLongitudinalControl and not self.lks_enabled:
+    if self.lks_btn_rising and self.CP.openpilotLongitudinalControl and not self.lks_allows_engage:
       button_events.append(structs.CarState.ButtonEvent(pressed=False, type=ButtonType.cancel))
     ret.buttonEvents = button_events
 
     # SET/RES while LKS off -> invalidLkasSetting alert.
     acc_available = acc_state in (2, 3, 5)
-    if self.lks_enabled or not acc_available:
+    if self.lks_allows_engage or not acc_available:
       self.lks_off_alert = 0
     else:
       for event in button_events:
@@ -206,7 +211,7 @@ class CarState(CarStateBase):
     else:
       ret.cruiseState.standstill = bool(cp_cam.vl["ACC_CMD"]["STANDSTILL_STATE"])
       ret.cruiseState.speed = cp_cam.vl["ACC_HUD_ADAS"]["SET_SPEED"] * CV.KPH_TO_MS
-      ret.cruiseState.enabled = cruise_enabled(acc_state, self.lks_enabled)
+      ret.cruiseState.enabled = cruise_enabled(acc_state, self.lks_allows_engage)
 
     self.lkas_hud = copy.copy(cp_cam.vl["LKAS_HUD_ADAS"])
 
@@ -214,7 +219,7 @@ class CarState(CarStateBase):
     return ret, ret_sp
 
   def update_button_enable(self, buttonEvents: list[structs.CarState.ButtonEvent]):
-    if not self.lks_enabled:
+    if not self.lks_allows_engage:
       return False
     return super().update_button_enable(buttonEvents)
 

@@ -597,6 +597,29 @@ def _step(ctrl, n, enabled=True, lat=False, cam=0, lks=True, rising=False,
   return pulses, last
 
 
+class TestBydMadsController(unittest.TestCase):
+  def _steer_reqs(self, mads_enabled, lat_active):
+    ctrl = _ctrl()
+    CC_SP = structs.CarControlSP()
+    CC_SP.mads.enabled = mads_enabled
+    reqs = []
+    for _ in range(2 * (CCP_INSTANCE.STEER_WARM_UP_FRAMES + 2)):
+      _act, sends = ctrl.update(_cc(enabled=False, lat_active=lat_active), CC_SP, _cs(), 0)
+      reqs += [_decode("STEERING_MODULE_ADAS", m)["STEER_REQ"] for m in sends if m[0] == 0x1E2]
+    return reqs
+
+  def test_mads_steers_while_disengaged(self):
+    self.assertEqual(self._steer_reqs(True, True)[-2:], [1, 1])
+
+  def test_mads_paused_holds_eps_idle(self):
+    reqs = self._steer_reqs(True, False)
+    self.assertTrue(reqs)
+    self.assertEqual(set(reqs), {0})
+
+  def test_mads_off_leaves_eps_to_camera(self):
+    self.assertEqual(self._steer_reqs(False, True), [])
+
+
 class TestBydLksCamera(unittest.TestCase):
   def test_neutralize_on_enabled_when_camera_on(self):
     ctrl = _ctrl()
@@ -1492,6 +1515,36 @@ class TestBydLongCarState(unittest.TestCase):
     self._feed(parsers, Bus.pt, "PCM_BUTTONS", {"SET_ME_1_1": 1, "SET_ME_1_2": 1, "COUNTER": 4})
     ret, _ = cs.update(parsers)
     self.assertEqual([(e.type, e.pressed) for e in ret.buttonEvents], [(T.gapAdjustCruise, False)])
+
+  def test_lks_button_reports_lkas_event(self):
+    # sunnypilot MADS toggles lateral on ButtonType.lkas, as Honda's LKAS button does
+    T = structs.CarState.ButtonEvent.Type
+    cs, parsers = self._cs(False)
+    self._feed(parsers, Bus.cam, "ACC_HUD_ADAS", {"ACC_STATE": 2, "ACC_ON2": 1, "COUNTER": 1})
+    self._feed(parsers, Bus.pt, "PCM_BUTTONS", {"LKAS_ON_BTN": 1, "SET_ME_1_1": 1, "SET_ME_1_2": 1, "COUNTER": 1})
+    ret, _ = cs.update(parsers)
+    self.assertEqual([(e.type, e.pressed) for e in ret.buttonEvents], [(T.lkas, True)])
+    self.assertTrue(ret.cruiseState.available)
+    self._feed(parsers, Bus.pt, "PCM_BUTTONS", {"SET_ME_1_1": 1, "SET_ME_1_2": 1, "COUNTER": 2})
+    ret, _ = cs.update(parsers)
+    self.assertEqual([(e.type, e.pressed) for e in ret.buttonEvents], [(T.lkas, False)])
+
+  def test_mads_ignores_lks_latch(self):
+    # MADS on: latch off still lets cruise engage, no LKS-off alert. MADS off: latch blocks and alerts
+    from opendbc.safety import ALTERNATIVE_EXPERIENCE
+    for mads, long_control in ((True, False), (False, False), (True, True), (False, True)):
+      with self.subTest(mads=mads, long_control=long_control):
+        self.CP.alternativeExperience = ALTERNATIVE_EXPERIENCE.ENABLE_MADS if mads else 0
+        cs, parsers = self._cs(long_control)
+        cs.lks_enabled = False
+        self._feed(parsers, Bus.cam, "ACC_HUD_ADAS", {"ACC_STATE": 3, "ACC_ON2": 1, "COUNTER": 1})
+        self._feed(parsers, Bus.pt, "PCM_BUTTONS", {"SET_BTN": 1, "SET_ME_1_1": 1, "SET_ME_1_2": 1, "COUNTER": 1})
+        cs.update(parsers)
+        self._feed(parsers, Bus.pt, "PCM_BUTTONS", {"SET_ME_1_1": 1, "SET_ME_1_2": 1, "COUNTER": 2})
+        ret, _ = cs.update(parsers)
+        self.assertEqual(mads and not long_control, ret.cruiseState.enabled)
+        self.assertEqual(not mads, ret.invalidLkasSetting)
+        self.assertEqual(mads and long_control, cs.update_button_enable(ret.buttonEvents))
 
   def test_cruise_follows_acc_main_and_not_active_state(self):
     cs, parsers = self._cs(True)

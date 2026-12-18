@@ -83,6 +83,11 @@ static bool byd_cam_acc_cmd_match(const CANPacket_t *msg) {
   return matched;
 }
 
+// With MADS the LKS button only toggles MADS, so the latch stops gating engagement (same in carstate.py)
+static bool byd_lks_allows_engage(void) {
+  return safety.byd_lks_on || safety.m_mads_state.system_enabled;
+}
+
 static uint8_t byd_get_counter(const CANPacket_t *msg) {
   // Speed uses the high nibble; cruise status uses the low nibble.
   return (msg->addr == 0x1F0U) ? (msg->data[6] >> 4) : (msg->data[6] & 0xFU);
@@ -142,10 +147,11 @@ static void byd_rx_hook(const CANPacket_t *msg) {
     safety.byd_stock_btns_prev = safety.byd_stock_btns;
     safety.byd_stock_btns = byd_button_mask(msg);
     const bool btn = GET_BIT(msg, 6U);
+    safety.mads_button_press = btn ? MADS_BUTTON_PRESSED : MADS_BUTTON_NOT_PRESSED;
     if (btn && (!safety.byd_lks_btn_last)) {
       safety.byd_lks_on = !safety.byd_lks_on;
       if (!safety_setup.byd_longitudinal) {
-        pcm_cruise_check(safety.byd_acc_on && safety.byd_lks_on);
+        pcm_cruise_check(safety.byd_acc_on && byd_lks_allows_engage());
       }
     }
     safety.byd_lks_btn_last = btn;
@@ -153,10 +159,10 @@ static void byd_rx_hook(const CANPacket_t *msg) {
     // Long: falling SET/RES engages with LKS latch + ACC main; ACC_ON cancels.
     if (safety_setup.byd_longitudinal) {
       const bool set_res = (safety.byd_stock_btns & 0x03U) != 0U;
-      if (!set_res && safety.byd_set_res_last && safety.byd_lks_on && safety.byd_acc_main) {
+      if (!set_res && safety.byd_set_res_last && byd_lks_allows_engage() && safety.acc_main_on) {
         enter_controls();
       }
-      if (!safety.byd_lks_on || ((safety.byd_stock_btns & 0x10U) != 0U)) {
+      if (!byd_lks_allows_engage() || ((safety.byd_stock_btns & 0x10U) != 0U)) {
         exit_controls();
       }
       safety.byd_set_res_last = set_res;
@@ -167,13 +173,13 @@ static void byd_rx_hook(const CANPacket_t *msg) {
     // ACC_STATE: 0=OFF, 2=ACC_ON, 3=ACC_ACTIVE, 5=FORCE_ACCEL, 7=ERROR
     uint8_t acc_state = (msg->data[2] >> 3) & 0x7U;
     safety.byd_acc_on = (acc_state == 3U) || (acc_state == 5U);
-    safety.byd_acc_main = (acc_state == 2U) || safety.byd_acc_on;
+    safety.acc_main_on = (acc_state == 2U) || safety.byd_acc_on;
     if (safety_setup.byd_longitudinal) {
-      if (!safety.byd_acc_main) {
+      if (!safety.acc_main_on) {
         exit_controls();
       }
     } else {
-      pcm_cruise_check(safety.byd_acc_on && safety.byd_lks_on);
+      pcm_cruise_check(safety.byd_acc_on && byd_lks_allows_engage());
     }
   }
 

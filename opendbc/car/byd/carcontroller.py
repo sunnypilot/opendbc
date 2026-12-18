@@ -102,12 +102,14 @@ class LksCamera:
     if not want:
       self._hold_for(self._pulse_hold())
 
-  def update(self, CC, CS, can_sends):
+  def update(self, CC, CC_SP, CS, can_sends):
     self._update_camera_on(CS.camera_lkas_state)
     fresh_buttons = CS.pcm_buttons_ts != self.pcm_buttons_ts_last
     self.pcm_buttons_ts_last = CS.pcm_buttons_ts
 
-    if CC.enabled:
+    # MADS steers without cruise, so it owns the EPS and keeps camera LKS off too
+    enabled = CC.enabled or CC_SP.mads.enabled
+    if enabled:
       self.quiet_frames = 0
       if not self.enabled_last and self.lks_give_up_want is False:
         self.lks_give_up_want = None
@@ -122,7 +124,7 @@ class LksCamera:
       self.lks_give_up_want = None
       self._forget_camera()
       # Hold 0x1E2 while the camera toggles so stock LKS cannot grab EPS.
-      if (not CS.lks_enabled) or CC.enabled or self.enabled_last or camera_was_off:
+      if (not CS.lks_enabled) or enabled or self.enabled_last or camera_was_off:
         self._hold_for(self.CCP.LKS_LOCKOUT_FRAMES + self.CCP.LKS_CONFIRM_FRAMES)
 
     if getattr(CS, "eps_idle", False):
@@ -130,7 +132,7 @@ class LksCamera:
     else:
       self.eps_idle_frames = 0
 
-    want = self._want_camera(CC.enabled, CS.lks_enabled)
+    want = self._want_camera(enabled, CS.lks_enabled)
     if want is not None and self.camera_on is not None and self.camera_on == want:
       self.lks_give_up_want = None
       self.lks_recover_frames = 0
@@ -150,7 +152,7 @@ class LksCamera:
     else:
       self.lks_recover_frames = 0
 
-    self.enabled_last = CC.enabled
+    self.enabled_last = enabled
 
     if self.lks_lockout > 0:
       self.lks_lockout -= 1
@@ -216,8 +218,8 @@ class CarController(CarControllerBase):
 
     self.VM = VehicleModel(get_safety_CP(CP.carFingerprint))
 
-  def _steer_tx(self, CC, CS, own_steer):
-    if not CC.enabled:
+  def _steer_tx(self, CC, CC_SP, CS, own_steer):
+    if not (CC.enabled or CC_SP.mads.enabled):
       self.standby_slots = 0
       self.ack_slots = 0
       self.ack_cooldown = 0
@@ -279,8 +281,8 @@ class CarController(CarControllerBase):
 
     return lat_send, ack, driver_yield
 
-  def _update_steering(self, CC, CS, cntr, can_sends, own_steer, actuators, hud_control):
-    lat_send, ack, driver_yield = self._steer_tx(CC, CS, own_steer)
+  def _update_steering(self, CC, CC_SP, CS, cntr, can_sends, own_steer, actuators, hud_control):
+    lat_send, ack, driver_yield = self._steer_tx(CC, CC_SP, CS, own_steer)
 
     tau = np.interp(CS.out.vEgoRaw, self.CCP.LOW_SPEED_TAU_BP, self.CCP.LOW_SPEED_TAU_V)
     if not lat_send:
@@ -382,16 +384,16 @@ class CarController(CarControllerBase):
 
     self.lks.lks_relay_tick = False
     if self.CP.flags & BydFlags.LKS_HUD_CONTROL:
-      self.lks.update(CC, CS, can_sends)
+      self.lks.update(CC, CC_SP, CS, can_sends)
     if self.CP.openpilotLongitudinalControl:
       for frame in CS.pcm_buttons_new:
         can_sends.append(bydcan.create_buttons_relay(self.packer, frame, lkas=self.lks.lks_relay_tick))
 
-    own_steer = CC.enabled or self.lks.hold_steer > 0
+    own_steer = CC.enabled or CC_SP.mads.enabled or self.lks.hold_steer > 0
 
     if self.frame % self.CCP.STEER_STEP:
       cntr = (self.frame // self.CCP.STEER_STEP) % 16
-      self._update_steering(CC, CS, cntr, can_sends, own_steer, actuators, hud_control)
+      self._update_steering(CC, CC_SP, CS, cntr, can_sends, own_steer, actuators, hud_control)
       if self.CP.openpilotLongitudinalControl:
         self._update_long(CC, CS, cntr, can_sends, actuators, hud_control)
 

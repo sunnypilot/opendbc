@@ -360,7 +360,6 @@ typedef struct {
   uint8_t byd_stock_btns;
   uint8_t byd_stock_btns_prev;
   bool byd_acc_on;
-  bool byd_acc_main;
   uint32_t byd_op_steer_ts;
   uint32_t byd_op_hud_ts;
   uint8_t byd_cam_lkas_state;

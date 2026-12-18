@@ -462,7 +462,7 @@ class TestCarModelBase(unittest.TestCase):
         if button_enable and not mismatch:
           self.safety.set_controls_allowed(False)
 
-      if self.CP.brand == "honda":
+      if self.CP.brand in ("honda", "byd"):
         checks["mainOn"] += CS.cruiseState.available != self.safety.get_acc_main_on()
       CS_prev = CS
 

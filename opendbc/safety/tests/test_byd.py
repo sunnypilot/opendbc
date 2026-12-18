@@ -109,6 +109,14 @@ class TestBydSafety(common.CarSafetyTest, common.AngleSteeringSafetyTest):
     values = {"LKAS_ON_BTN": pressed, "SET_ME_1_1": True, "SET_ME_1_2": True}
     return self.packer.make_can_msg_safety("PCM_BUTTONS", self.MAIN_BUS if bus is None else bus, values)
 
+  def _lkas_button_msg(self, enabled):
+    return self._lks_btn_msg(enabled)
+
+  def _acc_state_msg(self, enabled):
+    # ACC_STATE 2=ACC_ON (main on, not engaged)
+    values = {"ACC_STATE": 2 if enabled else 0}
+    return self.packer.make_can_msg_safety("ACC_HUD_ADAS", self.CAM_BUS, values)
+
   def _speed_msg(self, speed):
     values = {"WHEELSPEED_CLEAN": speed * 3.6}
     return self.packer.make_can_msg_safety("WHEELSPEED_CLEAN", self.MAIN_BUS, values)
@@ -432,6 +440,34 @@ class TestBydSafety(common.CarSafetyTest, common.AngleSteeringSafetyTest):
     self.assertTrue(self._rx(self._lks_btn_msg(True)))
     self.assertTrue(self.safety.get_controls_allowed())
 
+  def test_mads_steer_tx_follows_acc_main(self):
+    # MADS steers with cruise off while ACC main is on, and stops when ACC main goes off
+    self.safety.set_mads_params(True, False, False)
+    self._reset_angle_measurement(0)
+    self._set_prev_desired_angle(0)
+    self.assertFalse(self._tx(self._angle_cmd_msg(0, True)))
+    self.assertTrue(self._rx(self._acc_state_msg(True)))
+    self.assertFalse(self.safety.get_controls_allowed())
+    self.assertTrue(self._tx(self._angle_cmd_msg(0, True)))
+    self.assertTrue(self._rx(self._acc_state_msg(False)))
+    self.assertFalse(self.safety.get_controls_allowed_lateral())
+    self.assertFalse(self._tx(self._angle_cmd_msg(0, True)))
+
+  def _latch_off_with_mads(self, mads):
+    self._reset_safety_hooks()
+    self.safety.init_tests()
+    self.safety.set_mads_params(mads, False, False)
+    self.assertTrue(self._rx(self._lks_btn_msg(True)))
+    self.assertTrue(self._rx(self._lks_btn_msg(False)))
+
+  def test_mads_ignores_lks_latch(self):
+    # MADS on: cruise engages with the latch off. MADS off: the latch still blocks it
+    for mads in (True, False):
+      with self.subTest(mads=mads):
+        self._latch_off_with_mads(mads)
+        self.assertTrue(self._rx(self._pcm_status_msg(True)))
+        self.assertEqual(mads, self.safety.get_controls_allowed())
+
   def test_lks_btn_held_and_rising_without_acc(self):
     # Held press is not a second edge. Rising with ACC off updates the latch only.
     self.assertTrue(self._rx(self._lks_btn_msg(True)))
@@ -616,6 +652,19 @@ class TestBydLongitudinalSafety(TestBydSafety, common.LongitudinalAccelSafetyTes
 
   def test_lks_switch_gates_controls(self):
     pass
+
+  def test_mads_ignores_lks_latch(self):
+    # MADS on: SET engages with the latch off and an LKS press does not cancel. MADS off: the latch still blocks
+    for mads in (True, False):
+      with self.subTest(mads=mads):
+        self._latch_off_with_mads(mads)
+        self._arm()
+        self._tap(SET_BTN=1)
+        self._tap()
+        self.assertEqual(mads, self.safety.get_controls_allowed())
+        self.assertTrue(self._rx(self._lks_btn_msg(True)))
+        self.assertTrue(self._rx(self._lks_btn_msg(False)))
+        self.assertEqual(mads, self.safety.get_controls_allowed())
 
   def test_acc_states_gate_controls(self):
     # Long mode does not engage from ACC rising edge.
