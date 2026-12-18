@@ -33,6 +33,7 @@
 #include "opendbc/safety/modes/body.h"
 #include "opendbc/safety/modes/psa.h"
 #include "opendbc/safety/modes/byd.h"
+#include "opendbc/safety/modes/volvo.h"
 #include "opendbc/safety/modes/hyundai_canfd.h"
 
 static bool GET_BIT(const CANPacket_t *msg, uint32_t b) {
@@ -187,6 +188,10 @@ static bool rx_msg_safety_check(const CANPacket_t *msg,
 }
 
 static bool rx_hook_copy(const CANPacket_t *msg) {
+  if (safety_setup.current_hooks->rx_all != NULL) {
+    safety_setup.current_hooks->rx_all(msg);
+  }
+
   bool valid = rx_msg_safety_check(msg, &safety_setup.current_safety_config, safety_setup.current_hooks);
   bool whitelisted = get_addr_check_index(msg, safety_setup.current_safety_config.rx_checks, safety_setup.current_safety_config.rx_checks_len) != -1;
   if (valid && whitelisted) {
@@ -371,6 +376,7 @@ static const safety_hook_config safety_hook_registry[] = {
   {SAFETY_CHRYSLER_CUSW, &chrysler_cusw_hooks},
   {SAFETY_PSA, &psa_hooks},
   {SAFETY_BYD, &byd_hooks},
+  {SAFETY_VOLVO, &volvo_hooks},
   {SAFETY_SUBARU_PREGLOBAL, &subaru_preglobal_hooks},
   {SAFETY_VOLKSWAGEN_MLB, &volkswagen_mlb_hooks},
   {SAFETY_VOLKSWAGEN_PQ, &volkswagen_pq_hooks},
