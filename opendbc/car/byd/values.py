@@ -18,6 +18,7 @@ class BydFlags(IntFlag):
   ANGLE_CONTROL = 1
   EPS_ACK = 2            # standby needs REQ=0 / ACTIVE_LOW=0 ack
   LKS_HUD_CONTROL = 4    # bus-2 camera LKS toggle + 0x316 HUD hold
+  HAS_BSM = 8
 
 
 class CarControllerParams:

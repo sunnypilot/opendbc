@@ -864,6 +864,15 @@ class TestBydDbcObserve(unittest.TestCase):
     self.assertFalse(CP.radarUnavailable)
     self.assertEqual(CCP_INSTANCE.EPB_DEBOUNCE_FRAMES, 8)
 
+  def test_bsm_flag_from_fingerprint(self):
+    from opendbc.sunnypilot.car.interfaces import has_bsm
+    CP = CarInterface.get_params(CAR.BYD_ATTO_3, {0: {}, 1: {}, 2: {}}, [], False, False, False)
+    self.assertFalse(CP.flags & BydFlags.HAS_BSM)
+    self.assertFalse(has_bsm(CP, None))
+    CP = CarInterface.get_params(CAR.BYD_ATTO_3, {0: {0x418: 8}, 1: {}, 2: {}}, [], False, False, False)
+    self.assertTrue(CP.flags & BydFlags.HAS_BSM)
+    self.assertTrue(has_bsm(CP, None))
+
   def test_get_params_safety_param_alpha_long(self):
     fp = {0: {}, 1: {}, 2: {}}
     CP = CarInterface.get_params(CAR.BYD_ATTO_3, fp, [], False, False, False)

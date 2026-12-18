@@ -3,7 +3,7 @@ from opendbc.car.interfaces import CarInterfaceBase, PandaSafetyTxTestCase
 from opendbc.car.byd.carcontroller import CarController
 from opendbc.car.byd.carstate import CarState
 from opendbc.car.byd.radar_interface import RadarInterface
-from opendbc.car.byd.values import BydSafetyFlags, DBC, SAFETY_PLATFORM_PARAMS
+from opendbc.car.byd.values import BydFlags, BydSafetyFlags, DBC, SAFETY_PLATFORM_PARAMS
 
 
 class CarInterface(CarInterfaceBase):
@@ -60,6 +60,9 @@ class CarInterface(CarInterfaceBase):
     ret.longitudinalActuatorDelay = 0.5
 
     ret.radarUnavailable = False
+
+    if 0x418 in fingerprint[0]:
+      ret.flags |= BydFlags.HAS_BSM.value
 
     ret.alphaLongitudinalAvailable = True
     ret.openpilotLongitudinalControl = alpha_long and ret.alphaLongitudinalAvailable
