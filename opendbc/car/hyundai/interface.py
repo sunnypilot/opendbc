@@ -11,7 +11,8 @@ from opendbc.car.hyundai.radar_interface import RadarInterface
 from opendbc.sunnypilot.car.hyundai.escc import ESCC_MSG
 from opendbc.sunnypilot.car.hyundai.lfa_alt import LFA_ALT_MSG, lfa_alt_steering
 from opendbc.sunnypilot.car.hyundai.longitudinal.helpers import get_longitudinal_tune
-from opendbc.sunnypilot.car.hyundai.values import HyundaiFlagsSP, HyundaiSafetyFlagsSP, ANGLE_STEERING_MODEL_BY_CAR, encode_angle_model_id
+from opendbc.sunnypilot.car.hyundai.values import HyundaiFlagsSP, HyundaiSafetyFlagsSP, ANGLE_STEERING_MODEL_BY_CAR, encode_angle_model_id, \
+                                                  get_angle_model_id
 
 ButtonType = structs.CarState.ButtonEvent.Type
 Ecu = structs.CarParams.Ecu
@@ -178,7 +179,7 @@ class CarInterface(CarInterfaceBase):
     if ret.flags & HyundaiFlagsSP.CANFD_ANGLE_STEERING:
       stock_cp.steerControlType = structs.CarParams.SteerControlType.angle
       stock_cp.lateralTuning.init('pid')
-      ret.safetyParam |= HyundaiSafetyFlagsSP.CANFD_ANGLE_STEERING | encode_angle_model_id(ANGLE_STEERING_MODEL_BY_CAR.get(candidate, 0))
+      ret.safetyParam |= HyundaiSafetyFlagsSP.CANFD_ANGLE_STEERING | encode_angle_model_id(get_angle_model_id(candidate))
 
       # no longitudinal for all lka_steering angle steering
       if lka_steering:
