@@ -27,6 +27,17 @@
 #define HYUNDAI_CANFD_SCC_CONTROL_COMMON_TX_MSGS(e_can, longitudinal) \
   {0x1A0, (e_can), 32, .check_relay = (longitudinal)},  /* SCC_CONTROL */ \
 
+#define HYUNDAI_CANFD_LKA_STEER_MSG_ADAS_DRV_INTERCEPTOR_COMMON_TX_MSGS(lka_addr, lka_len) \
+  HYUNDAI_CANFD_CRUISE_BUTTON_TX_MSGS(1)                                                 \
+  HYUNDAI_CANFD_CRUISE_BUTTON_ALT_TX_MSGS(1)                                             \
+  {(lka_addr), 0, (lka_len), .check_relay = true},  /* LKAS, LKAS_ALT */                 \
+  HYUNDAI_CANFD_LFA_STEERING_COMMON_TX_MSGS(1)                                           \
+  {0x1256, 0, 8, .check_relay = false},                                                  \
+
+#define HYUNDAI_CANFD_ADAS_DRV_INTERCEPTOR_CCNC_TX_MSGS \
+  {0x161, 1, 32, .check_relay = false},  /* CCNC_0x161 */ \
+  {0x162, 1, 32, .check_relay = false},  /* CCNC_0x162 */ \
+
 // *** Addresses checked in rx hook ***
 #define HYUNDAI_CANFD_EV_HYBRID_GAS_ADDR_CHECK(pt_bus)                                                                  \
   {.msg = {{0x35, (pt_bus), 32, 100U, .max_counter = 0xffU, .ignore_quality_flag = true},                  \
@@ -158,7 +169,8 @@ static bool hyundai_canfd_tx_hook(const CANPacket_t *msg) {
   bool tx = true;
 
   // steering
-  const unsigned int steer_addr = (safety_setup.hyundai_canfd_lka_steer_msg && !safety_setup.hyundai_longitudinal) ? hyundai_canfd_get_lka_addr() : 0x12aU;
+  const bool lka_steering = safety_setup.hyundai_canfd_lka_steer_msg && !safety_setup.hyundai_longitudinal && !safety_setup.hyundai_canfd_adas_drv_interceptor;
+  const unsigned int steer_addr = lka_steering ? hyundai_canfd_get_lka_addr() : 0x12aU;
   if (msg->addr == steer_addr) {
     int desired_torque = from_offset((GET_BYTES_LE(msg, 5, 2) >> 1U) & 0x7FFU, 1024);
     bool steer_req = GET_BIT(msg, 52U);
@@ -184,6 +196,14 @@ static bool hyundai_canfd_tx_hook(const CANPacket_t *msg) {
   // UDS: only tester present ("\x02\x3E\x80\x00\x00\x00\x00\x00") allowed on diagnostics address
   if ((safety_setup.hyundai_canfd_lka_steer_msg && (msg->addr == 0x730U)) || (!safety_setup.hyundai_camera_scc && (msg->addr == 0x7D0U))) {
     if (GET_BYTES_64_LE(msg, 0, 8) != 0x0000000000803E02ULL) {
+      tx = false;
+    }
+  }
+
+  if (msg->addr == 0x1256U) {
+    const int mode = (msg->data[3] << 8) | msg->data[4];
+    const int param = (msg->data[5] << 8) | msg->data[6];
+    if ((mode != 5) || (param != 1) || ((msg->data[7] & ~0x7FU) != 0U)) {
       tx = false;
     }
   }
@@ -242,6 +262,26 @@ static safety_config hyundai_canfd_init(uint16_t param) {
   static const CanMsg HYUNDAI_CANFD_LKA_STEER_MSG_ALT_ALT_BUTTONS_TX_MSGS[] = {
     HYUNDAI_CANFD_LKA_STEER_MSG_ALT_COMMON_TX_MSGS(0, 1)
     HYUNDAI_CANFD_CRUISE_BUTTON_ALT_TX_MSGS(1)
+  };
+
+  static const CanMsg HYUNDAI_CANFD_LKA_STEER_MSG_ADAS_DRV_INTERCEPTOR_TX_MSGS[] = {
+    HYUNDAI_CANFD_LKA_STEER_MSG_ADAS_DRV_INTERCEPTOR_COMMON_TX_MSGS(0x50, 16)
+    {0x1EA, 1, 32, .check_relay = false},  // ADRV_0x1ea
+  };
+
+  static const CanMsg HYUNDAI_CANFD_LKA_STEER_MSG_ALT_ADAS_DRV_INTERCEPTOR_TX_MSGS[] = {
+    HYUNDAI_CANFD_LKA_STEER_MSG_ADAS_DRV_INTERCEPTOR_COMMON_TX_MSGS(0x110, 32)
+    {0x1EA, 1, 32, .check_relay = false},  // ADRV_0x1ea
+  };
+
+  static const CanMsg HYUNDAI_CANFD_LKA_STEER_MSG_ADAS_DRV_INTERCEPTOR_CCNC_TX_MSGS[] = {
+    HYUNDAI_CANFD_LKA_STEER_MSG_ADAS_DRV_INTERCEPTOR_COMMON_TX_MSGS(0x50, 16)
+    HYUNDAI_CANFD_ADAS_DRV_INTERCEPTOR_CCNC_TX_MSGS
+  };
+
+  static const CanMsg HYUNDAI_CANFD_LKA_STEER_MSG_ALT_ADAS_DRV_INTERCEPTOR_CCNC_TX_MSGS[] = {
+    HYUNDAI_CANFD_LKA_STEER_MSG_ADAS_DRV_INTERCEPTOR_COMMON_TX_MSGS(0x110, 32)
+    HYUNDAI_CANFD_ADAS_DRV_INTERCEPTOR_CCNC_TX_MSGS
   };
 
   static const CanMsg HYUNDAI_CANFD_LKA_STEER_MSG_LONG_TX_MSGS[] = {
@@ -413,6 +453,22 @@ static safety_config hyundai_canfd_init(uint16_t param) {
           SET_TX_MSGS(HYUNDAI_CANFD_LKA_STEER_MSG_ALT_TX_MSGS, ret);
         } else {
           SET_TX_MSGS(HYUNDAI_CANFD_LKA_STEER_MSG_TX_MSGS, ret);
+        }
+      }
+
+      if (safety_setup.hyundai_canfd_adas_drv_interceptor) {
+        if (safety_setup.hyundai_ccnc) {
+          if (safety_setup.hyundai_canfd_lka_steer_msg_alt) {
+            SET_TX_MSGS(HYUNDAI_CANFD_LKA_STEER_MSG_ALT_ADAS_DRV_INTERCEPTOR_CCNC_TX_MSGS, ret);
+          } else {
+            SET_TX_MSGS(HYUNDAI_CANFD_LKA_STEER_MSG_ADAS_DRV_INTERCEPTOR_CCNC_TX_MSGS, ret);
+          }
+        } else {
+          if (safety_setup.hyundai_canfd_lka_steer_msg_alt) {
+            SET_TX_MSGS(HYUNDAI_CANFD_LKA_STEER_MSG_ALT_ADAS_DRV_INTERCEPTOR_TX_MSGS, ret);
+          } else {
+            SET_TX_MSGS(HYUNDAI_CANFD_LKA_STEER_MSG_ADAS_DRV_INTERCEPTOR_TX_MSGS, ret);
+          }
         }
       }
     } else if (!safety_setup.hyundai_camera_scc) {

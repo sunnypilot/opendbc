@@ -10,14 +10,18 @@ from enum import StrEnum
 
 from opendbc.car import Bus, structs
 from opendbc.can.parser import CANParser
-from opendbc.car.hyundai.values import HyundaiFlags, CAR
+from opendbc.car.hyundai.hyundaicanfd import CanBus
+from opendbc.car.hyundai.values import HyundaiFlags, CAR, DBC
+from opendbc.sunnypilot.car.hyundai.ccnc import ccnc_hud_enabled
+from opendbc.sunnypilot.car.hyundai.adas_drv_interceptor import AdasDrvInterceptorCarState
 from opendbc.sunnypilot.car.hyundai.values import HyundaiFlagsSP
 
 
-class CarStateExt:
+class CarStateExt(AdasDrvInterceptorCarState):
   cruise_btns_msg_canfd: str
 
   def __init__(self, CP, CP_SP):
+    AdasDrvInterceptorCarState.__init__(self, CP_SP)
     self.CP = CP
     self.CP_SP = CP_SP
 
@@ -92,16 +96,37 @@ class CarStateExt:
 
     self.aBasis = cp.vl["TCS"]["aBasis"]
 
-    if self.CP_SP.flags & HyundaiFlagsSP.CCNC and not self.CP.flags & HyundaiFlags.CANFD_LKA_STEER_MSG:
-      self.msg_161 = copy.copy(cp_cam.vl["CCNC_0x161"])
-      self.msg_162 = copy.copy(cp_cam.vl["CCNC_0x162"])
-      self.mdps = copy.copy(cp.vl["MDPS"])
-      self.cruise_info = copy.copy(cp_cam.vl["SCC_CONTROL"])
-      # reading a message adds it to the parser, and one the car doesn't send is never valid
-      if not self.CP.flags & HyundaiFlags.CANFD_ALT_BUTTONS:
-        self.cruise_buttons_msg = copy.copy(cp.vl["CRUISE_BUTTONS"])
+    if ccnc_hud_enabled(self.CP, self.CP_SP):
+      if self.CP.flags & HyundaiFlags.CANFD_LKA_STEER_MSG:
+        cp_hud = can_parsers[Bus.adas]
+      else:
+        cp_hud = cp_cam
+        self.mdps = copy.copy(cp.vl["MDPS"])
+        self.cruise_info = copy.copy(cp_cam.vl["SCC_CONTROL"])
+        # reading a message adds it to the parser, and one the car doesn't send is never valid
+        if not self.CP.flags & HyundaiFlags.CANFD_ALT_BUTTONS:
+          self.cruise_buttons_msg = copy.copy(cp.vl["CRUISE_BUTTONS"])
+      self.msg_161 = copy.copy(cp_hud.vl["CCNC_0x161"])
+      self.msg_162 = copy.copy(cp_hud.vl["CCNC_0x162"])
+
+    if self.adas_drv_interceptor:
+      self.update_adas_drv_interceptor(self.CP, self.CP_SP, can_parsers)
 
     if self.CP.flags & HyundaiFlags.CANFD_ALT_BUTTONS and self.CP.flags & HyundaiFlags.CANFD_LKA_STEER_MSG:
       self.cruise_buttons_msg = copy.copy(cp.vl[self.cruise_btns_msg_canfd])
 
     ret_sp.speedLimit = self.update_speed_limit(cp, cp_cam) * speed_factor
+
+  @staticmethod
+  def get_parser(CP: structs.CarParams, CP_SP: structs.CarParamsSP) -> dict[StrEnum, CANParser]:
+    messages = {}
+
+    if CP_SP.flags & HyundaiFlagsSP.ADAS_ECU_INTERCEPTOR:
+      ccnc = CP_SP.flags & HyundaiFlagsSP.CCNC
+      hud_msgs = ["CCNC_0x161", "CCNC_0x162"] if ccnc else ["LFAHDA_CLUSTER", "ADRV_0x1ea"]
+      adas_msgs = [(msg, float('nan')) for msg in ["LFA", *hud_msgs]]
+      alt_msgs = [(msg, float('nan')) for msg in ["LFA", *([] if ccnc else ["ADRV_0x1ea"])]]
+      messages[Bus.adas] = CANParser(DBC[CP.carFingerprint][Bus.pt], adas_msgs, CanBus(CP).ACAN)
+      messages[Bus.alt] = CANParser(DBC[CP.carFingerprint][Bus.pt], alt_msgs, CanBus(CP).ECAN)
+
+    return messages

@@ -83,10 +83,6 @@ class MadsCarState(MadsCarStateBase):
     super().__init__(CP, CP_SP)
     self.main_cruise_enabled: bool = False
 
-  @staticmethod
-  def get_parser(CP, CP_SP, pt_messages) -> None:
-    pass
-
   def get_main_cruise(self, ret: structs.CarState) -> bool:
     if self.CP_SP.flags & HyundaiFlagsSP.LONGITUDINAL_MAIN_CRUISE_TOGGLEABLE:
       if any(be.type == ButtonType.mainCruise and be.pressed for be in ret.buttonEvents):

@@ -229,6 +229,52 @@ class TestHyundaiCanfdLKASteeringAltAltButtonsHybrid(HyundaiCanfdLKASteeringAltB
 
   TX_MSGS = [[0x110, 0], [0x1CF, 1], [0x362, 0], [0x1AA, 1]]
   GAS_MSG = ("ACCELERATOR_ALT", "ACCELERATOR_PEDAL")
+
+
+class TestHyundaiCanfdLKASteeringInterceptorEV(TestHyundaiCanfdLKASteeringEV):
+
+  _safety_param_sp = HyundaiSafetyFlagsSP.ADAS_DRV_ECU_INTERCEPTOR
+
+  TX_MSGS = [[0x50, 0], [0x1CF, 1], [0x1AA, 1], [0x12A, 1], [0x1E0, 1], [0x1256, 0], [0x1EA, 1]]
+  SCANNED_ADDRS = [*common.SafetyTest.SCANNED_ADDRS, 0x1256]
+  RELAY_MALFUNCTION_ADDRS = {0: (0x50,)}
+  FWD_BLACKLISTED_ADDRS = {2: [0x50]}
+
+  STEER_MSG = "LFA"
+  STEER_BUS = 1
+
+  def test_interceptor_msg(self):
+    for mode, param, features, allowed in ((5, 1, 0x7F, True), (5, 1, 0x80, False), (5, 2, 0, False), (4, 1, 0, False)):
+      dat = bytes(3) + mode.to_bytes(2, "big") + param.to_bytes(2, "big") + bytes([features])
+      self.assertEqual(allowed, self._tx(libsafety_py.make_CANPacket(0x1256, 0, dat)))
+
+
+class TestHyundaiCanfdLKASteeringAltInterceptorCCNCEV(TestHyundaiCanfdLKASteeringInterceptorEV):
+
+  SAFETY_PARAM = HyundaiSafetyFlags.CANFD_LKA_STEER_MSG | HyundaiSafetyFlags.EV_GAS | HyundaiSafetyFlags.CANFD_LKA_STEER_MSG_ALT
+  _safety_param_sp = HyundaiSafetyFlagsSP.ADAS_DRV_ECU_INTERCEPTOR | HyundaiSafetyFlagsSP.CCNC
+
+  TX_MSGS = [[0x110, 0], [0x1CF, 1], [0x1AA, 1], [0x12A, 1], [0x1E0, 1], [0x1256, 0], [0x161, 1], [0x162, 1]]
+  RELAY_MALFUNCTION_ADDRS = {0: (0x110,)}
+  FWD_BLACKLISTED_ADDRS = {2: [0x110]}
+
+
+class TestHyundaiCanfdLKASteeringInterceptorCCNCEV(TestHyundaiCanfdLKASteeringInterceptorEV):
+
+  _safety_param_sp = HyundaiSafetyFlagsSP.ADAS_DRV_ECU_INTERCEPTOR | HyundaiSafetyFlagsSP.CCNC
+
+  TX_MSGS = [[0x50, 0], [0x1CF, 1], [0x1AA, 1], [0x12A, 1], [0x1E0, 1], [0x1256, 0], [0x161, 1], [0x162, 1]]
+
+
+class TestHyundaiCanfdLKASteeringAltInterceptorEV(TestHyundaiCanfdLKASteeringInterceptorEV):
+
+  SAFETY_PARAM = HyundaiSafetyFlags.CANFD_LKA_STEER_MSG | HyundaiSafetyFlags.EV_GAS | HyundaiSafetyFlags.CANFD_LKA_STEER_MSG_ALT
+
+  TX_MSGS = [[0x110, 0], [0x1CF, 1], [0x1AA, 1], [0x12A, 1], [0x1E0, 1], [0x1256, 0], [0x1EA, 1]]
+  RELAY_MALFUNCTION_ADDRS = {0: (0x110,)}
+  FWD_BLACKLISTED_ADDRS = {2: [0x110]}
+
+
 class TestHyundaiCanfdLKASteeringLongEV(hyundai_common.HyundaiLongitudinalBase, TestHyundaiCanfdLKASteeringEV):
 
   SAFETY_PARAM = HyundaiSafetyFlags.CANFD_LKA_STEER_MSG | HyundaiSafetyFlags.LONG | HyundaiSafetyFlags.EV_GAS
