@@ -11,6 +11,7 @@ from typing import NamedTuple
 from collections.abc import Callable
 
 from opendbc.car import structs
+from opendbc.car.byd.values import BydFlags
 from opendbc.car.can_definitions import CanRecvCallable, CanSendCallable
 from opendbc.car.chrysler.values import ChryslerFlags
 from opendbc.car.ford.values import FordFlags
@@ -84,6 +85,7 @@ class NanoFFModel:
 
 # upstream detects BSM per brand into each brand's HAS_BSM flag
 BSM_FLAGS = {
+  "byd": BydFlags.HAS_BSM,
   "chrysler": ChryslerFlags.HAS_BSM,
   "ford": FordFlags.HAS_BSM,
   "gm": GMFlags.HAS_BSM,
