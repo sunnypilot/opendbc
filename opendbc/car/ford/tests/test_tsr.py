@@ -1,4 +1,4 @@
-import pytest
+import unittest
 
 from opendbc.can import CANParser
 from opendbc.car.common.conversions import Conversions as CV
@@ -13,30 +13,34 @@ def frame(limit, unit=2, status=2, bus=2):
   return 973, bytes([0, status, 0, limit, 0, unit << 2, 0, 0]), bus
 
 
-@pytest.mark.parametrize("status", range(8))
-@pytest.mark.parametrize("unit,limits,factor", [(2, (35, 40, 45, 55, 70), CV.MPH_TO_MS), (1, (50, 80, 100), CV.KPH_TO_MS)])
-def test_units(status, unit, limits, factor):
-  cp = parser()
-  for i, limit in enumerate(limits):
-    cp.update([(i + 1, [frame(limit, unit, status)])])
-    assert get_speed_limit(cp) == (limit * factor if status in (2, 3, 4) else 0.)
+class TestTSR(unittest.TestCase):
+  def test_units(self):
+    for unit, limits, factor in [(2, (35, 40, 45, 55, 70), CV.MPH_TO_MS), (1, (50, 80, 100), CV.KPH_TO_MS)]:
+      for status in range(8):
+        with self.subTest(unit=unit, status=status):
+          cp = parser()
+          for i, limit in enumerate(limits):
+            cp.update([(i + 1, [frame(limit, unit, status)])])
+            self.assertEqual(get_speed_limit(cp), limit * factor if status in (2, 3, 4) else 0.)
 
+  def test_invalid(self):
+    cp = parser()
+    for limit in (*range(32), *range(251, 256)):
+      with self.subTest(limit=limit):
+        cp.update([(1, [frame(limit)])])
+        self.assertEqual(get_speed_limit(cp), 0.)
+    for unit in (0, 3):
+      with self.subTest(unit=unit):
+        cp.update([(2, [frame(45, unit)])])
+        self.assertEqual(get_speed_limit(cp), 0.)
 
-def test_invalid():
-  cp = parser()
-  for limit in (*range(32), *range(251, 256)):
-    cp.update([(1, [frame(limit)])])
-    assert get_speed_limit(cp) == 0.
-  for unit in (0, 3):
-    cp.update([(2, [frame(45, unit)])])
-    assert get_speed_limit(cp) == 0.
-
-
-def test_optional():
-  cp = parser()
-  cp.update([(10_000_000_000, [frame(45, bus=0)])])
-  assert get_speed_limit(cp) == 0. and cp.can_valid
-  cp.update([(11_000_000_000, [frame(45)])])
-  assert get_speed_limit(cp) == 45 * CV.MPH_TO_MS
-  cp.update([(13_000_000_000, [])])
-  assert get_speed_limit(cp) == 0. and cp.can_valid
+  def test_optional(self):
+    cp = parser()
+    cp.update([(10_000_000_000, [frame(45, bus=0)])])
+    self.assertEqual(get_speed_limit(cp), 0.)
+    self.assertTrue(cp.can_valid)
+    cp.update([(11_000_000_000, [frame(45)])])
+    self.assertEqual(get_speed_limit(cp), 45 * CV.MPH_TO_MS)
+    cp.update([(13_000_000_000, [])])
+    self.assertEqual(get_speed_limit(cp), 0.)
+    self.assertTrue(cp.can_valid)
