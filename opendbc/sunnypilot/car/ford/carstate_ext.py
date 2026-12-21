@@ -12,7 +12,7 @@ def get_speed_limit(cp_cam: CANParser) -> float:
   tsr = cp_cam.vl[msg]
   limit = tsr["TsrVLim1MsgTxt_D_Rq"]
   # Fusion, camera or navigation. Exclude message labels and cancellation codes.
-  if tsr["TsrStatMsgTxt_D_Rq"] not in (2, 3, 4) or not 32 <= limit <= 250:
+  if tsr["TsrStatMsgTxt_D_Rq"] not in (2, 3, 4) or not 15 <= limit <= 250:
     return 0.
 
   unit = tsr["TsrVlUnitMsgTxt_D_Rq"]
