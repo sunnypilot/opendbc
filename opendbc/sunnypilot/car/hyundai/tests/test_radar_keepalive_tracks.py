@@ -15,7 +15,7 @@ from opendbc.car.hyundai.hyundaicanfd import CanBus, hkg_can_fd_checksum
 from opendbc.car.hyundai.interface import CarInterface
 from opendbc.car.hyundai.values import CAR, DBC
 from opendbc.sunnypilot.car.hyundai.radar_keepalive import PARAM, RADAR_TRACK_ADDRS, RADAR_TRACKS_DBC, TRACKS_PARAM, \
-  TWIN_MAX_OFFSET, is_second_return, radar_tracks_in_fingerprint
+  TWIN_MAX_OFFSET, is_second_return, radar_lat_sign, radar_tracks_in_fingerprint
 from opendbc.sunnypilot.car.hyundai.radar_interface_ext import RADAR_EMPTY_NS, RADAR_SILENT_NS
 from opendbc.sunnypilot.car.hyundai.longitudinal.controller import LongitudinalController
 from opendbc.sunnypilot.car.hyundai.values import HyundaiFlagsSP
@@ -108,11 +108,22 @@ def hda2_fingerprint(tracks=True, length=32, missing=None):
   return fingerprint
 
 
-def hda2_car(params=None, alpha_long=True, **fingerprint_kwargs):
+# front radar firmware: the EV6's (positive left; as carParams logs it, also with a reply to the manufacturing date request,
+# a made-up date here) and a Tucson's (positive right)
+EV6_RADAR_FW = (b"\xf1\x00CV1_ RDR -----      1.00 1.01 99110-CV000         ", b"\xf1\x8b\x20\x20\x01\x01")
+NX4_RADAR_FW = (b"\xf1\x00NX4__               1.00 1.00 99110-N9100         ",)
+
+
+def radar_fw(*versions):
+  return [structs.CarParams.CarFw(ecu=Ecu.fwdRadar, fwVersion=v, address=0x7d0, subAddress=0) for v in versions]
+
+
+def hda2_car(params=None, alpha_long=True, car=CAR.KIA_EV6, radar=EV6_RADAR_FW, **fingerprint_kwargs):
   fingerprint = hda2_fingerprint(**fingerprint_kwargs)
-  car_fw = [structs.CarParams.CarFw(ecu=Ecu.adas, fwVersion=b"", address=0x730, subAddress=0)]
-  CP = CarInterface.get_params(CAR.KIA_EV6, fingerprint, car_fw, alpha_long, False, False)
-  CP_SP = CarInterface.get_params_sp(CP, CAR.KIA_EV6, fingerprint, car_fw, alpha_long, False, False)
+  car_fw = [structs.CarParams.CarFw(ecu=Ecu.adas, fwVersion=b"", address=0x730, subAddress=0), *radar_fw(*radar)]
+  CP = CarInterface.get_params(car, fingerprint, car_fw, alpha_long, False, False)
+  CP.carFw = car_fw  # as get_car sets it, before the sunnypilot setup
+  CP_SP = CarInterface.get_params_sp(CP, car, fingerprint, car_fw, alpha_long, False, False)
   setup_interfaces(CarInterface, CP, CP_SP, [params or {}])
   return CP, CP_SP
 
@@ -151,6 +162,54 @@ class TestRadarTracksSetup(unittest.TestCase):
         self.assertFalse(CP_SP.flags & HyundaiFlagsSP.RADAR_KEEPALIVE_TRACKS)
         self.assertEqual(bool(CP_SP.flags & HyundaiFlagsSP.RADAR_KEEPALIVE), keepalive)
         self.assertTrue(CP.radarUnavailable)
+
+
+class TestRadarLatSign(unittest.TestCase):
+  def test_known_radars(self):
+    self.assertEqual(radar_lat_sign(radar_fw(*EV6_RADAR_FW)), 1.)
+    self.assertEqual(radar_lat_sign(radar_fw(*NX4_RADAR_FW)), -1.)
+    # the rule reads any "..._ RDR" / "...__" radar; only the EV6's is checked: RADAR_TRACK_CARS is the gate for the rest
+    self.assertEqual(radar_lat_sign(radar_fw(b"\xf1\x00NE1_ RDR -----      1.00 1.00 99110-GI000         ")), 1.)
+
+  def test_unknown_or_disagreeing(self):
+    cases = (
+      ("no radar", []),
+      ("no version", radar_fw(b"\xf1\x8b\x20\x20\x01\x01")),
+      ("unknown radar", radar_fw(b"\xf1\x00ABC RADAR 1.00 99110-XX000")),
+      ("empty version", radar_fw(b"\xf1\x00")),
+      ("two radars", radar_fw(*EV6_RADAR_FW, *NX4_RADAR_FW)),
+      ("known and unknown", radar_fw(*EV6_RADAR_FW, b"\xf1\x00ABC RADAR 1.00 99110-XX000")),
+      ("another ECU", [structs.CarParams.CarFw(ecu=Ecu.fwdCamera, fwVersion=EV6_RADAR_FW[0], address=0x7c4, subAddress=0)]),
+    )
+    for name, fw in cases:
+      with self.subTest(name):
+        self.assertIsNone(radar_lat_sign(fw))
+
+  def test_tracks_need_a_known_radar_on_a_checked_car(self):
+    # the keep-alive stays as its own param asks; the tracks need RADAR_TRACK_CARS and a known radar
+    cases = (
+      ("no radar firmware", {"radar": ()}),
+      ("unknown radar", {"radar": (b"\xf1\x00ABC RADAR 1.00 99110-XX000",)}),
+      ("radars disagree", {"radar": EV6_RADAR_FW + NX4_RADAR_FW}),
+      ("car not checked", {"car": CAR.HYUNDAI_IONIQ_5}),
+    )
+    for name, kwargs in cases:
+      with self.subTest(name):
+        CP, CP_SP = hda2_car({PARAM: True, TRACKS_PARAM: True}, **kwargs)
+        self.assertTrue(CP_SP.flags & HyundaiFlagsSP.RADAR_TRACKS_210)  # the track list is there
+        self.assertTrue(CP_SP.flags & HyundaiFlagsSP.RADAR_KEEPALIVE)
+        self.assertFalse(CP_SP.flags & HyundaiFlagsSP.RADAR_KEEPALIVE_TRACKS)
+        self.assertTrue(CP.radarUnavailable)
+        self.assertFalse(CarInterface.RadarInterface(CP, CP_SP).use_keepalive_tracks)
+
+  def test_refused_tracks_are_logged(self):
+    with patch("opendbc.sunnypilot.car.interfaces.carlog") as log:
+      hda2_car({TRACKS_PARAM: True}, radar=())
+      log.warning.assert_called_once()
+      log.reset_mock()
+      hda2_car({TRACKS_PARAM: True})
+      hda2_car({PARAM: True}, radar=())  # the keep-alive alone reads no tracks: nothing to say
+      log.warning.assert_not_called()
 
 
 class TestRadarTracks(unittest.TestCase):
@@ -223,6 +282,31 @@ class TestRadarTracks(unittest.TestCase):
     # what's published: the tracks read, less second returns
     self.assertTrue(set(self.points(ret).items()) <= set(self.tracks().items()))
     self.assertEqual(len(ret.points), sum(not is_second_return(k, self.RI.pts, self.RI.track_info) for k in self.RI.pts))
+
+  def test_lateral_sign_from_the_radar(self):
+    # a radar sending LAT_DIST positive right is turned around to radard's positive left. An EV6 fingerprint with an
+    # NX4__ radar passes the setup's gate too (radar_tracks_supported takes any known sign on a checked car); the flags are
+    # set here so the test covers the reader alone
+    self.feed_tracks([(30., 1.5, -2., 10.)])
+    self.assertEqual(list(self.tracks().values()), [(30., 1.5, -2.)])
+    CP, CP_SP = hda2_car({TRACKS_PARAM: True}, radar=NX4_RADAR_FW)
+    CP_SP.flags |= HyundaiFlagsSP.RADAR_KEEPALIVE.value | HyundaiFlagsSP.RADAR_KEEPALIVE_TRACKS.value
+    CP.radarUnavailable = False
+    self.RI = CarInterface.RadarInterface(CP, CP_SP)
+    self.assertTrue(self.RI.use_keepalive_tracks)
+    self.feed_tracks([(30., 1.5, -2., 10.)])
+    self.assertEqual(list(self.tracks().values()), [(30., -1.5, -2.)])
+
+  def test_reader_refuses_an_unknown_radar(self):
+    # the reader's own check, should the flag ever come without a known radar: no tracks read, empty radar data
+    CP, CP_SP = hda2_car({TRACKS_PARAM: True}, radar=(b"\xf1\x00ABC RADAR 1.00 99110-XX000",))
+    CP_SP.flags |= HyundaiFlagsSP.RADAR_KEEPALIVE.value | HyundaiFlagsSP.RADAR_KEEPALIVE_TRACKS.value
+    CP.radarUnavailable = False
+    self.RI = CarInterface.RadarInterface(CP, CP_SP)
+    self.assertFalse(self.RI.use_keepalive_tracks)
+    self.assertIsNone(self.RI.rcp)
+    ret = self.feed(CYCLE_A)
+    self.assertTrue(ret is None or len(ret.points) == 0)
 
   def test_track_ids(self):
     self.feed(CYCLE_A)

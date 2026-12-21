@@ -11,6 +11,7 @@ from typing import NamedTuple
 from collections.abc import Callable
 
 from opendbc.car import structs
+from opendbc.car.carlog import carlog
 from opendbc.car.can_definitions import CanRecvCallable, CanSendCallable
 from opendbc.car.chrysler.values import ChryslerFlags
 from opendbc.car.ford.values import FordFlags
@@ -23,7 +24,7 @@ from opendbc.car.volkswagen.values import VolkswagenFlags
 from opendbc.sunnypilot.car.hyundai.enable_radar_tracks import enable_radar_tracks as hyundai_enable_radar_tracks
 from opendbc.sunnypilot.car.hyundai.longitudinal.helpers import LongitudinalTuningType
 from opendbc.sunnypilot.car.hyundai.radar_keepalive import PARAM as RADAR_KEEPALIVE_PARAM, TRACKS_PARAM as RADAR_KEEPALIVE_TRACKS_PARAM, \
-  radar_keepalive_available
+  radar_keepalive_available, radar_tracks_supported
 from opendbc.sunnypilot.car.hyundai.values import HyundaiFlagsSP
 from opendbc.sunnypilot.car.rivian.values import RivianFlagsSP
 from opendbc.sunnypilot.car.subaru.values_ext import SubaruFlagsSP, SubaruSafetyFlagsSP
@@ -130,6 +131,10 @@ def _initialize_hyundai_radar_keepalive(CP: structs.CarParams, CP_SP: structs.Ca
   if not radar_keepalive_available(CP):
     return
   tracks = int(params_dict.get(RADAR_KEEPALIVE_TRACKS_PARAM, 0)) == 1 and bool(CP_SP.flags & HyundaiFlagsSP.RADAR_TRACKS_210)
+  if tracks and not radar_tracks_supported(CP):
+    radar_fw = [fw.fwVersion for fw in CP.carFw if fw.ecu == structs.CarParams.Ecu.fwdRadar]
+    carlog.warning(f"radar keep-alive: tracks not read, car or front radar not checked ({CP.carFingerprint}, {radar_fw})")
+    tracks = False
   if tracks or int(params_dict.get(RADAR_KEEPALIVE_PARAM, 0)) == 1:
     CP_SP.flags |= HyundaiFlagsSP.RADAR_KEEPALIVE.value
   if tracks:

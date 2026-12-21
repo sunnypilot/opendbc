@@ -6,7 +6,7 @@ from opendbc.car.hyundai.values import DBC, HyundaiFlags
 from opendbc.sunnypilot.car.hyundai.escc import EsccRadarInterfaceBase
 from opendbc.car.carlog import carlog
 from opendbc.sunnypilot.car.hyundai.radar_keepalive import RADAR_TRACK_ADDRS, TrackInfo, radar_keepalive_tracks_enabled, \
-  radar_tracks_can_parser, update_radar_tracks
+  radar_lat_sign, radar_tracks_can_parser, update_radar_tracks
 
 # without a radar cycle (~every 50 ms) for this long, radard gets empty radar data at its usual 20 Hz. Past a cycle or
 # two late or lost, which would only cost every track its identity; well inside radard's 0.5 s for its input
@@ -30,11 +30,12 @@ class RadarInterfaceExt(EsccRadarInterfaceBase):
     self.radar_nanos: int | None = None  # CAN time of the last radar cycle (or of the first CAN seen)
     self.empty_nanos = 0  # and of the last empty radar data sent for a silent radar
     self.tracks_valid = False  # a valid cycle seen since the last invalid one (no warning before the first)
+    self.lat_sign = radar_lat_sign(CP.carFw)  # the flag is only set with a known sign (radar_tracks_supported)
 
   @property
   def use_keepalive_tracks(self) -> bool:
     # the front radar's track list, brought back by the radar keep-alive on HDA II openpilot longitudinal
-    return radar_keepalive_tracks_enabled(self.CP_SP)
+    return radar_keepalive_tracks_enabled(self.CP_SP) and self.lat_sign is not None
 
   @property
   def use_radar_interface_ext(self) -> bool:
@@ -56,7 +57,7 @@ class RadarInterfaceExt(EsccRadarInterfaceBase):
       self.track_info.clear()
       return ret
     self.tracks_valid = True
-    ret.points = update_radar_tracks(rcp, self.pts, self.track_info, self._new_track_id)
+    ret.points = update_radar_tracks(rcp, self.pts, self.track_info, self._new_track_id, self.lat_sign)
     return ret
 
   def keepalive_tracks_when_silent(self, ret: structs.RadarDataT | None, can_strings) -> structs.RadarDataT | None:

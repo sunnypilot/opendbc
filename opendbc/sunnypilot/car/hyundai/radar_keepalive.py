@@ -17,7 +17,8 @@ radius is speed over the IMU's yaw rate, and the status bytes that aren't unders
 With it, on the EV6's road test the radar sent tracks in 99-100% of Drive frames again. A second param,
 HyundaiRadarKeepAliveTracks, also reads them as openpilot's radar: sunnypilot's 0x210-0x21F layout (hyundai_radar_210_21f.py),
 checked on the EV6 against the ECU's own lead (distance 0.15-0.25 m, rel speed 0.05 m/s p50) and the camera's (lateral
-positive left). It changes how radard picks leads, so it is its own opt-in.
+positive left). It changes how radard picks leads, so it is its own opt-in, and only on a car whose tracks were checked
+(RADAR_TRACK_CARS) with a front radar whose lateral sign is known (radar_lat_sign).
 """
 import math
 
@@ -29,13 +30,14 @@ from opendbc.can.dbc import SignalType
 from opendbc.car import DT_CTRL, structs
 from opendbc.car.common.filter_simple import FirstOrderFilter
 from opendbc.car.hyundai.hyundaicanfd import CanBus
-from opendbc.car.hyundai.values import HyundaiFlags
+from opendbc.car.hyundai.values import CAR, HyundaiFlags
 from opendbc.sunnypilot.car.hyundai.values import HyundaiFlagsSP
 
+Ecu = structs.CarParams.Ecu
 GearShifter = structs.CarState.GearShifter
 
 PARAM = "HyundaiRadarKeepAlive"
-TRACKS_PARAM = "HyundaiRadarKeepAliveTracks"  # also read the radar's tracks (implies the keep-alive)
+TRACKS_PARAM = "HyundaiRadarKeepAliveTracks"  # also read the radar's tracks (implies the keep-alive where they can be read)
 IMU_MSG = "IMU_01_10ms"
 IMU_STALE_FRAMES = 10  # CarState updates (100 Hz) without a new IMU frame before the yaw rate falls back to the steering
 # IMU_YawRtVal's invalid value (raw 0xFFFF; the valid range ends at 0xFFFE = 163.83 deg/s). IMU_YawSigSta is non-zero on a
@@ -81,6 +83,12 @@ RADAR_MSG_HOLD_NS = 80_000_000
 TWIN_MAX_OFFSET, TWIN_MAX_DV, TWIN_MAX_DY, TWIN_MIN_RCS_DIFF = 6.0, 0.5, 1.0, 5  # m, m/s, m, RCS units
 
 
+# the cars whose track list was checked with the keep-alive: the EV6 (against the ADAS ECU's own lead and the camera's).
+# sunnypilot reads the same layout without the keep-alive on camera SCC cars (hkg-canfd-radar-tracks); the HDA II versions
+# of those cars, with the keep-alive, aren't checked
+RADAR_TRACK_CARS = frozenset({CAR.KIA_EV6})
+
+
 def radar_keepalive_available(CP: structs.CarParams) -> bool:
   """openpilot longitudinal on an HDA II car: the ADAS Driving ECU is silenced and openpilot sends ADRV_0x51."""
   return bool(CP.brand == "hyundai" and CP.flags & HyundaiFlags.CANFD and CP.flags & HyundaiFlags.CANFD_LKA_STEER_MSG and
@@ -93,6 +101,29 @@ def radar_keepalive_enabled(CP_SP: structs.CarParamsSP) -> bool:
 
 def radar_keepalive_tracks_enabled(CP_SP: structs.CarParamsSP) -> bool:
   return bool(CP_SP.flags & HyundaiFlagsSP.RADAR_KEEPALIVE_TRACKS)
+
+
+def radar_lat_sign(car_fw: list[structs.CarParams.CarFw]) -> float | None:
+  """LAT_DIST's sign for radard's yRel (positive left), from the front radar's firmware: it differs between radars.
+  "CV1_ RDR ..." radars (EV6; checked against the camera) send it positive left, "NX4__ ..." ones positive right (found by
+  sunnypilot, hkg-canfd-radar-tracks). None for a radar not known, or firmware that disagrees: then no tracks."""
+  signs = set()
+  for fw in car_fw:
+    if fw.ecu != Ecu.fwdRadar or not fw.fwVersion.startswith(b"\xf1\x00"):
+      continue  # the EV6 also logs its radar's reply to the manufacturing date request (b"\xf1\x8b...")
+    tokens = fw.fwVersion[2:].split()
+    if len(tokens) > 1 and tokens[1] == b"RDR":
+      signs.add(1.)
+    elif tokens and tokens[0].endswith(b"__"):
+      signs.add(-1.)
+    else:
+      return None
+  return signs.pop() if len(signs) == 1 else None
+
+
+def radar_tracks_supported(CP: structs.CarParams) -> bool:
+  """The track list may be read as openpilot's radar on this car: its tracks were checked and its radar's sign is known."""
+  return CP.carFingerprint in RADAR_TRACK_CARS and radar_lat_sign(CP.carFw) is not None
 
 
 def radar_tracks_in_fingerprint(fingerprint: dict[int, dict[int, int]], bus: int) -> bool:
@@ -123,7 +154,7 @@ def is_second_return(key: int, pts: dict[int, structs.RadarData.RadarPoint], inf
 
 
 def update_radar_tracks(rcp: CANParser, pts: dict[int, structs.RadarData.RadarPoint], info: dict[int, TrackInfo],
-                        new_track_id: Callable[[], int]) -> list[structs.RadarData.RadarPoint]:
+                        new_track_id: Callable[[], int], lat_sign: float) -> list[structs.RadarData.RadarPoint]:
   """One point per slot while it holds a measured or coasted track; a slot that empties and fills again gets a new
   trackId. On the EV6's drives with the ECU on no slot changed object while valid (1.57 M consecutive updates checked). Returns the
   points to publish: all but second returns (kept in pts, so their trackIds stay)."""
@@ -149,7 +180,7 @@ def update_radar_tracks(rcp: CANParser, pts: dict[int, structs.RadarData.RadarPo
         pt = pts[key] = structs.RadarData.RadarPoint()
         pt.trackId = new_track_id()
       pt.dRel = msg[f"{slot}LONG_DIST"]
-      pt.yRel = msg[f"{slot}LAT_DIST"]  # positive left, as radard's yRel
+      pt.yRel = lat_sign * msg[f"{slot}LAT_DIST"]  # positive left, as radard's yRel (radar_lat_sign)
       pt.vRel = msg[f"{slot}REL_SPEED"]
       # radard (StickyMatch) holds a lead's track only while the radar measures it, not while it predicts it (coasted).
       # The schema keeps the flag only under `deprecated`: upstream stopped reading it; it still goes through radarTracks
