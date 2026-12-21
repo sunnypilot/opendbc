@@ -14,8 +14,8 @@ from opendbc.car.can_definitions import CanData
 from opendbc.car.hyundai.hyundaicanfd import CanBus, hkg_can_fd_checksum
 from opendbc.car.hyundai.interface import CarInterface
 from opendbc.car.hyundai.values import CAR, DBC
-from opendbc.sunnypilot.car.hyundai.radar_keepalive import PARAM, RADAR_TRACK_ADDRS, RADAR_TRACKS_DBC, TRACKS_PARAM, \
-  TWIN_MAX_OFFSET, is_second_return, radar_lat_sign, radar_tracks_in_fingerprint
+from opendbc.sunnypilot.car.hyundai.radar_keepalive import MIN_TRACK_QUALITY, PARAM, RADAR_TRACK_ADDRS, RADAR_TRACKS_DBC, TRACKS_PARAM, \
+  TWIN_MAX_OFFSET, is_second_return, is_weak_clutter, radar_lat_sign, radar_tracks_in_fingerprint
 from opendbc.sunnypilot.car.hyundai.radar_interface_ext import RADAR_EMPTY_NS, RADAR_SILENT_NS
 from opendbc.sunnypilot.car.hyundai.longitudinal.controller import LongitudinalController
 from opendbc.sunnypilot.car.hyundai.values import HyundaiFlagsSP
@@ -240,7 +240,7 @@ class TestRadarTracks(unittest.TestCase):
     return {pt.trackId: (pt.dRel, pt.yRel, pt.vRel) for pt in self.RI.pts.values()}
 
   def feed_tracks(self, tracks, skip=()):
-    # (dRel, yRel, vRel, RCS[, STATE_ALT]) tracks two to a message, packed with the DBC; messages in skip not sent
+    # (dRel, yRel, vRel, RCS[, STATE_ALT[, TRACK_QUALITY[, MOTION_STATE]]]) packed with the DBC; skip not sent
     packer = CANPacker(RADAR_TRACKS_DBC)
     frames = {}
     for addr in RADAR_TRACK_ADDRS:
@@ -249,7 +249,9 @@ class TestRadarTracks(unittest.TestCase):
       for slot, tr in (("1_", tracks[i] if i < len(tracks) else None), ("2_", tracks[i + 1] if i + 1 < len(tracks) else None)):
         if tr is not None:
           vals |= {f"{slot}STATE_ALT": tr[4] if len(tr) > 4 else 2, f"{slot}LONG_DIST": tr[0], f"{slot}LAT_DIST": tr[1],
-                   f"{slot}REL_SPEED": tr[2], f"{slot}RCS": tr[3]}
+                   f"{slot}REL_SPEED": tr[2], f"{slot}RCS": tr[3],
+                   f"{slot}TRACK_QUALITY": tr[5] if len(tr) > 5 else 97,
+                   f"{slot}MOTION_STATE": tr[6] if len(tr) > 6 else 1}
       if addr not in skip:
         self.counters[addr] = (self.counters[addr] + 1) % 256
         frames[addr] = bytes(packer.make_can_msg(f"RADAR_TRACK_{addr:x}", 0, vals | {"COUNTER": self.counters[addr]})[1]).hex()
@@ -279,9 +281,62 @@ class TestRadarTracks(unittest.TestCase):
         self.assertAlmostEqual(gv, ev, places=4)
     # the stationary object: a few metres ahead, on the right (yRel negative), standing still while the car stands
     self.assertTrue(any(2 < d < 5 and -3 < y < -1 and abs(v) < 0.3 for d, y, v in got))
-    # what's published: the tracks read, less second returns
+    # what's published: the tracks read, less weak clutter and second returns
     self.assertTrue(set(self.points(ret).items()) <= set(self.tracks().items()))
-    self.assertEqual(len(ret.points), sum(not is_second_return(k, self.RI.pts, self.RI.track_info) for k in self.RI.pts))
+    self.assertEqual(len(ret.points),
+                     sum(not is_weak_clutter(self.RI.track_info[k]) and not is_second_return(k, self.RI.pts, self.RI.track_info)
+                         for k in self.RI.pts))
+    # CYCLE_A holds both solid reflectors (the stationary object TQ=36, the car TQ=37) and weak clutter (TQ=13..15, RCS=-20..-11)
+    self.assertLess(len(ret.points), len(expected))
+    self.assertTrue(any(2 < pt.dRel < 5 and -3 < pt.yRel < -1 for pt in ret.points))
+
+  def test_weak_clutter_not_published_but_keeps_track_id(self):
+    # a fence that became a phantom stopped lead (TQ 13, RCS -22): hidden while weak, keeps its trackId if it later strengthens
+    ret = self.feed_tracks([(11.5, -2.5, -0.8, -22, 2, 13), (30.0, 0.2, -1.0, 8, 2, 97)])
+    self.assertEqual(self.published(ret), [30.0])
+    self.assertEqual(len(self.RI.pts), 2)
+    clutter_id = next(pt.trackId for pt in self.RI.pts.values() if abs(pt.dRel - 11.5) < 0.1)
+    # Strengthens above MIN_TRACK_QUALITY -> published with the same trackId
+    ret = self.feed_tracks([(11.0, -2.5, -0.8, -5, 2, MIN_TRACK_QUALITY), (29.9, 0.2, -1.0, 8, 2, 97)])
+    self.assertEqual(self.published(ret), [11.0, 29.9])
+    self.assertIn(clutter_id, self.points(ret))
+
+  def test_weak_clutter_gate_boundaries(self):
+    # Only tracks below BOTH MIN_TRACK_QUALITY and MIN_CLUTTER_RCS are hidden (a far stopped queue, TQ 36-40 / RCS +6..+27, stays)
+    ret = self.feed_tracks([
+      (10.0, 0.0, -1.0, -1, 2, MIN_TRACK_QUALITY - 1),  # hidden: below both
+      (20.0, 0.0, -1.0, -5, 2, MIN_TRACK_QUALITY),      # kept: TQ meets floor
+      (30.0, 0.0, -1.0, 0, 2, 15),                      # kept: RCS meets floor
+      (40.0, 0.0, -1.0, 8, 2, 97),                      # kept: both pass
+    ])
+    self.assertEqual(self.published(ret), [20.0, 30.0, 40.0])
+
+  def test_weak_clutter_does_not_hide_car_behind_it(self):
+    # Weak clutter 4 m ahead of another weak track cannot suppress it via is_second_return
+    ret = self.feed_tracks([
+      (15.0, 0.2, -5.0, -5, 2, 15, 1),   # weak stationary clutter (TQ=15, RCS=-5, MS=1): hidden
+      (19.0, 0.2, -5.0, -12, 2, 36, 1),  # solid target behind it (TQ=36): must stay published
+    ])
+    self.assertEqual(self.published(ret), [19.0])
+
+  def test_weak_moving_target_is_not_hidden(self):
+    # Low-RCS, low-TQ moving targets (motorcycles, cyclists, pedestrians: MOTION_STATE=2) stay published;
+    # identical stationary weak clutter (MOTION_STATE=1) is hidden
+    ret = self.feed_tracks([
+      (18.0, 0.3, -4.0, -8, 2, 20, 2),   # moving weak VRU: kept
+      (25.0, 0.3, -4.0, -8, 2, 20, 1),   # stationary weak clutter: hidden
+    ])
+    self.assertEqual(self.published(ret), [18.0])
+
+  def test_only_moving_is_exempt(self):
+    # the exemption is MOTION_STATE 2 alone: a weak target not classified moving (0 unknown, e.g. a new track; 3 stopped,
+    # sent by other radars with this layout) is hidden like stationary clutter, whatever it is
+    ret = self.feed_tracks([
+      (18.0, 0.3, -4.0, -8, 2, 20, 0),   # unknown: hidden
+      (25.0, 0.3, -4.0, -8, 2, 20, 3),   # stopped: hidden
+      (32.0, 0.3, -4.0, -8, 2, 20, 2),   # moving: kept
+    ])
+    self.assertEqual(self.published(ret), [32.0])
 
   def test_lateral_sign_from_the_radar(self):
     # a radar sending LAT_DIST positive right is turned around to radard's positive left. An EV6 fingerprint with an

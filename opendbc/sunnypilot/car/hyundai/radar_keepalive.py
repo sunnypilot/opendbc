@@ -66,8 +66,24 @@ RADAR_TRACKS_DBC = "hyundai_radar_210_21f_generated"
 RADAR_TRACK_ADDRS = range(0x210, 0x210 + 16)
 RADAR_TRACK_MSG_LEN = 32
 RADAR_TRACK_SLOTS = ("1_", "2_")
-RADAR_TRACK_SIGNALS = ("STATE_ALT", "LONG_DIST", "LAT_DIST", "REL_SPEED", "RCS")
+RADAR_TRACK_SIGNALS = ("STATE_ALT", "LONG_DIST", "LAT_DIST", "REL_SPEED", "RCS", "TRACK_QUALITY", "MOTION_STATE")
 STATE_MEASURED, STATE_COASTED = 2, 3  # STATE_ALT: 0 empty, 1 tentative, 2 measured, 3 coasted (predicted)
+# MOTION_STATE: 0 unknown, 1 stationary, 2 moving. On the EV6's radar a target seen moving almost always stays 2 after it
+# stops (97-99.9% of frames in EV6 logs); objects first seen stopped are 0 or 1
+MOTION_MOVING = 2
+# weak clutter: a track the radar doesn't call moving, with TRACK_QUALITY below MIN_TRACK_QUALITY and RCS below
+# MIN_CLUTTER_RCS, isn't published. TRACK_QUALITY p50 97 is for cars the ADAS ECU locked onto, mostly moving; a non-moving
+# track's hovers near 35 (the test frames: a stopped car 37, roadside clutter 33-35, clutter going 13-15 -> 33-35 from one
+# cycle to the next), so for non-moving tracks this is in effect RCS < 0 plus a TRACK_QUALITY dip. On EV6 drives those
+# are mostly stationary clutter (fences, curbs, road markings): a fence radard made a stopped lead at an intersection had
+# MOTION_STATE 1, TRACK_QUALITY 12-34 and RCS -26..-18. A stopped queue at 90-130 m (TRACK_QUALITY 36-40, RCS +6..+27)
+# passes. Only MOTION_STATE 2 is exempt: a weak target not classified moving (0, e.g. a new track; 1; or 3 "stopped",
+# which other radars with this layout send) is hidden as well, a pedestrian, cyclist or motorcycle included; radard then
+# has the camera's lead alone for it. A non-moving track flips between hidden and published on 5.6% of consecutive cycles
+# in EV6 logs: each time it comes back radard starts a new Track (its filter restarts), though it keeps its trackId in
+# pts. Weak clutter hides no second return (is_second_return)
+MIN_TRACK_QUALITY = 35
+MIN_CLUTTER_RCS = 0.0
 # a radar cycle's 16 messages come in a burst: each within 12 ms of its last, 0x21F (EV6 logs: p99 11 ms), cycles 50 ms apart
 # (p1 41; a message missed once is 40-66 ms old at the next 0x21F). A message read (checksum and counter good) within
 # RADAR_MSG_HOLD_NS is read as usual, so one missed once still gives its tracks: radard drops a track missing from a cycle,
@@ -143,21 +159,31 @@ def radar_tracks_can_parser(CP: structs.CarParams) -> CANParser:
 class TrackInfo(NamedTuple):
   rcs: float
   measured: bool
+  quality: int = MIN_TRACK_QUALITY
+  motion_state: int = 0
+
+
+def is_weak_clutter(info_entry: TrackInfo) -> bool:
+  """A weak track the radar doesn't call moving (MOTION_STATE != 2), below both floors: stationary clutter (curbs, fences,
+  road markings), but also any weak target not classified moving, a vulnerable road user included. Kept in pts (its
+  trackId stays), not published."""
+  return info_entry.motion_state != MOTION_MOVING and info_entry.quality < MIN_TRACK_QUALITY and info_entry.rcs < MIN_CLUTTER_RCS
 
 
 def is_second_return(key: int, pts: dict[int, structs.RadarData.RadarPoint], info: dict[int, TrackInfo]) -> bool:
-  """A second return from a nearer track's object: up to TWIN_MAX_OFFSET behind a measured track with the same rel speed
-  and lateral, and clearly weaker than it."""
+  """A second return from a nearer track's object: up to TWIN_MAX_OFFSET behind a measured non-clutter track with the
+  same rel speed and lateral, and clearly weaker than it."""
   pt, rcs = pts[key], info[key].rcs
-  return any(info[k].measured and 0. < pt.dRel - o.dRel <= TWIN_MAX_OFFSET and abs(pt.vRel - o.vRel) <= TWIN_MAX_DV and
-             abs(pt.yRel - o.yRel) <= TWIN_MAX_DY and info[k].rcs >= rcs + TWIN_MIN_RCS_DIFF for k, o in pts.items() if k != key)
+  return any(info[k].measured and not is_weak_clutter(info[k]) and 0. < pt.dRel - o.dRel <= TWIN_MAX_OFFSET and
+             abs(pt.vRel - o.vRel) <= TWIN_MAX_DV and abs(pt.yRel - o.yRel) <= TWIN_MAX_DY and
+             info[k].rcs >= rcs + TWIN_MIN_RCS_DIFF for k, o in pts.items() if k != key)
 
 
 def update_radar_tracks(rcp: CANParser, pts: dict[int, structs.RadarData.RadarPoint], info: dict[int, TrackInfo],
                         new_track_id: Callable[[], int], lat_sign: float) -> list[structs.RadarData.RadarPoint]:
   """One point per slot while it holds a measured or coasted track; a slot that empties and fills again gets a new
   trackId. On the EV6's drives with the ECU on no slot changed object while valid (1.57 M consecutive updates checked). Returns the
-  points to publish: all but second returns (kept in pts, so their trackIds stay)."""
+  points to publish: all but weak clutter and second returns (both kept in pts, so their trackIds stay)."""
   now = rcp.ts_nanos[RADAR_TRACK_ADDRS[-1]]["1_STATE_ALT"]
   for addr in RADAR_TRACK_ADDRS:
     msg = rcp.vl[f"RADAR_TRACK_{addr:x}"]
@@ -185,9 +211,10 @@ def update_radar_tracks(rcp: CANParser, pts: dict[int, structs.RadarData.RadarPo
       # radard (StickyMatch) holds a lead's track only while the radar measures it, not while it predicts it (coasted).
       # The schema keeps the flag only under `deprecated`: upstream stopped reading it; it still goes through radarTracks
       pt.deprecated.measured = state == STATE_MEASURED
-      info[key] = TrackInfo(msg[f"{slot}RCS"], state == STATE_MEASURED)
+      info[key] = TrackInfo(msg[f"{slot}RCS"], state == STATE_MEASURED, int(msg[f"{slot}TRACK_QUALITY"]),
+                            int(msg[f"{slot}MOTION_STATE"]))
 
-  return [pt for key, pt in pts.items() if not is_second_return(key, pts, info)]
+  return [pt for key, pt in pts.items() if not is_weak_clutter(info[key]) and not is_second_return(key, pts, info)]
 
 
 def kinematic_yaw_rate(CP: structs.CarParams, v_ego: float, steering_angle_deg: float, reverse: bool = False) -> float:
