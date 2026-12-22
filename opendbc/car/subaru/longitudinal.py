@@ -34,7 +34,6 @@ CRAWL_BRAKE_RATE = 130. / 0.39 * DT_CTRL     # per frame
 BRAKE_ENGAGE, BRAKE_RELEASE = 30, 12         # below this it only drags
 FULL_BRAKE_SPAN = 0.5                        # m/s^2 above ACCEL_MIN, blends to BRAKE_MAX
 
-RPM_GAIN_DOWN = 100
 RPM_RATE_UP, RPM_RATE_DOWN = 2000. * DT_CTRL, 400. * DT_CTRL  # per frame
 
 # Brake lights, following the stock camera: a sustained brake that slows the car
@@ -62,6 +61,8 @@ class LongTune:
 
   rpm_hold: Table
   rpm_gain: Table
+  rpm_gain_down: float = 100
+  throttle_max: Table = THROTTLE_MAX
 
 
 # A car needs an entry here to enable openpilot longitudinal, one for each engine
@@ -101,7 +102,14 @@ def interp(v: float, table: Table) -> float:
   return float(np.interp(v, *table))
 
 
-class PreglobalLongController:
+def preglobal_aeb_event(CS) -> bool:
+  # matches subaru_stock_aeb in safety/modes/subaru_preglobal.h
+  cam = CS.es_brake_msg
+  precharge = cam["Cruise_Brake_Active"] and not CS.out.cruiseState.enabled
+  return bool(cam["PCB_Braking"] or cam["PCB_Warning"] or cam["PCB_Warning_2"] or precharge)
+
+
+class LongController:
   def __init__(self, tune: LongTune):
     self.tune = tune
 
@@ -128,10 +136,10 @@ class PreglobalLongController:
     self.crawl_brake = 0.0
     self.rpm_last: float | None = None
 
-  def update(self, CC, CS):
+  def update(self, CC, CS, aeb_event: bool):
     if len(CC.orientationNED) == 3:
       self.pitch.update(CC.orientationNED[1])
-    self.update_stock_aeb(CS)
+    self.update_stock_aeb(aeb_event, CS.es_brake_msg["Brake_Pressure"])
 
     if CC.longActive:
       self.update_actuators(CC.actuators.accel, CS.out.vEgo)
@@ -142,12 +150,7 @@ class PreglobalLongController:
     self.update_brake_lamp(CS)
     self.update_gas_tap(CC, CS)
 
-  def update_stock_aeb(self, CS):
-    # matches subaru_stock_aeb in safety/modes/subaru_preglobal.h
-    cam = CS.es_brake_msg
-    cam_brake = cam["Brake_Pressure"]
-    precharge = cam["Cruise_Brake_Active"] and not CS.out.cruiseState.enabled
-    aeb_event = bool(cam["PCB_Braking"] or cam["PCB_Warning"] or cam["PCB_Warning_2"] or precharge)
+  def update_stock_aeb(self, aeb_event: bool, cam_brake: float):
     if self.stock_aeb:
       self.stock_aeb = (aeb_event and cam_brake > 0) or cam_brake > self.brake_sent
     else:
@@ -173,7 +176,7 @@ class PreglobalLongController:
 
     # CVT ratio, coupled to the throttle
     rpm_hold = interp(v_ego, tune.rpm_hold)
-    rpm = rpm_hold + accel * (interp(v_ego, tune.rpm_gain) if accel >= 0. else RPM_GAIN_DOWN)
+    rpm = rpm_hold + accel * (interp(v_ego, tune.rpm_gain) if accel >= 0. else tune.rpm_gain_down)
     self.rpm_last = int(round(rate_limit(rpm, rpm_hold if self.rpm_last is None else self.rpm_last, -RPM_RATE_DOWN, RPM_RATE_UP)))
 
     # brake, for what the closed throttle doesn't cover
@@ -190,7 +193,7 @@ class PreglobalLongController:
     brake = max(brake, int(round(self.crawl_brake)), int(round(full_brake)))
 
     # safety blocks frames over its limits instead of clipping them
-    self.throttle = int(round(np.clip(throttle, THROTTLE_MIN, min(interp(v_ego, THROTTLE_MAX), THROTTLE_MAX_ABS))))
+    self.throttle = int(round(np.clip(throttle, THROTTLE_MIN, min(interp(v_ego, tune.throttle_max), THROTTLE_MAX_ABS))))
     self.rpm = int(np.clip(self.rpm_last, CarControllerParams.RPM_MIN, CarControllerParams.RPM_MAX))
     self.brake = int(np.clip(brake, 0, BRAKE_MAX))
 

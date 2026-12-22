@@ -11,7 +11,7 @@ from opendbc.car.can_definitions import CanData
 from opendbc.car.car_helpers import interfaces
 from opendbc.car.subaru import subarucan
 from opendbc.car.subaru.fingerprints import FW_VERSIONS
-from opendbc.car.subaru.longitudinal import LONG_TUNE, THROTTLE_INACTIVE, THROTTLE_MAX, THROTTLE_MAX_ABS, THROTTLE_MIN, interp
+from opendbc.car.subaru.longitudinal import LONG_TUNE, THROTTLE_INACTIVE, THROTTLE_MAX_ABS, THROTTLE_MIN, interp
 from opendbc.car.subaru.values import CAR, DBC, SubaruSafetyFlags
 from opendbc.sunnypilot.car.subaru.values_ext import SubaruFlagsSP
 
@@ -52,11 +52,11 @@ class TestSubaruLongTune(unittest.TestCase):
         for fw, tune in engine_fw:
           CP = self._params(car, fw)
           self.assertAlmostEqual(tune.actuator_delay, CP.longitudinalActuatorDelay, places=5)
-          self.assertIs(tune, interfaces[car](CP, structs.CarParamsSP()).CC.preglobal_long.tune)
+          self.assertIs(tune, interfaces[car](CP, structs.CarParamsSP()).CC.long.tune)
 
   def test_tables(self):
     for car, tune in ((car, tune) for car, tunes in LONG_TUNE.items() for tune in tunes):
-      for name, (bp, v) in ((n, t) for n, t in vars(tune).items() if n not in ("engine_fw", "actuator_delay")):
+      for name, (bp, v) in ((n, t) for n, t in vars(tune).items() if n not in ("engine_fw", "actuator_delay", "rpm_gain_down")):
         self.assertEqual(len(bp), len(v), (car, name))
         self.assertEqual(bp, sorted(set(bp)), (car, name))
       self.assertEqual(tune.throttle_hold[1], sorted(tune.throttle_hold[1]), car)
@@ -66,7 +66,7 @@ class TestSubaruLongTune(unittest.TestCase):
     # what the car would do on a flat road at the most throttle safety allows
     for car, tune in ((car, tune) for car, tunes in LONG_TUNE.items() for tune in tunes):
       for v in np.arange(0., 40., 0.5):
-        max_throttle = min(interp(v + 1., THROTTLE_MAX), THROTTLE_MAX_ABS)
+        max_throttle = min(interp(v + 1., tune.throttle_max), THROTTLE_MAX_ABS)
         accel = (max_throttle - interp(v, tune.throttle_hold) - interp(v, tune.throttle_step)) / interp(v, tune.throttle_gain)
         self.assertLess(accel, 2.0, (car, v))
 

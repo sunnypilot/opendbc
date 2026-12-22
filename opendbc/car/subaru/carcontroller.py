@@ -4,7 +4,7 @@ from opendbc.car import Bus, make_tester_present_msg
 from opendbc.car.lateral import apply_driver_steer_torque_limits, common_fault_avoidance
 from opendbc.car.interfaces import CarControllerBase
 from opendbc.car.subaru import subarucan
-from opendbc.car.subaru.longitudinal import PreglobalLongController, get_long_tune
+from opendbc.car.subaru.longitudinal import LongController, get_long_tune, preglobal_aeb_event
 from opendbc.car.subaru.values import DBC, GLOBAL_ES_ADDR, CanBus, CarControllerParams, SubaruFlags
 
 from opendbc.sunnypilot.car.subaru.stop_and_go import SnGCarController
@@ -27,11 +27,11 @@ class CarController(CarControllerBase, SnGCarController):
     self.p = CarControllerParams(CP)
     self.packer = CANPacker(DBC[CP.carFingerprint][Bus.pt])
 
-    self.preglobal_long = None
+    self.long = None
     if CP.openpilotLongitudinalControl and CP.flags & SubaruFlags.PREGLOBAL:
       long_tune = get_long_tune(CP.carFingerprint, CP.carFw)
       assert long_tune is not None
-      self.preglobal_long = PreglobalLongController(long_tune)
+      self.long = LongController(long_tune)
     self.relay_counter_last: dict[str, float] = {}
 
   def unrelayed(self, name, CS):
@@ -96,14 +96,14 @@ class CarController(CarControllerBase, SnGCarController):
 
     # *** alerts and pcm cancel ***
     if self.CP.flags & SubaruFlags.PREGLOBAL:
-      if self.preglobal_long is not None:
-        self.preglobal_long.update(CC, CS)
+      if self.long is not None:
+        self.long.update(CC, CS, preglobal_aeb_event(CS))
 
         # The camera faults if the car doesn't respond to its commands, so send it the response it expects
         for msg in self.unrelayed("Brake_Type", CS):
           can_sends.append(subarucan.create_preglobal_brake_type(self.packer, msg, CS.es_brake_msg))
         for msg in self.unrelayed("Throttle", CS):
-          can_sends.append(subarucan.create_preglobal_throttle(self.packer, msg, self.preglobal_long.gas_tap))
+          can_sends.append(subarucan.create_preglobal_throttle(self.packer, msg, self.long.gas_tap))
 
       if self.frame % 5 == 0:
         # 1 = main, 2 = set shallow, 3 = set deep, 4 = resume shallow, 5 = resume deep
@@ -121,13 +121,13 @@ class CarController(CarControllerBase, SnGCarController):
           cruise_button = 0
         self.cruise_button_prev = cruise_button
 
-        can_sends.append(subarucan.create_preglobal_es_distance(self.packer, cruise_button, CS.es_distance_msg, self.preglobal_long, CC.enabled))
+        can_sends.append(subarucan.create_preglobal_es_distance(self.packer, cruise_button, CS.es_distance_msg, self.long, CC.enabled))
 
-        if self.preglobal_long is not None:
-          can_sends.append(subarucan.create_preglobal_es_status(self.packer, CS.es_status_msg, CC.longActive, self.preglobal_long))
-          can_sends.append(subarucan.create_preglobal_es_brake(self.packer, CS.es_brake_msg, CC.longActive, self.preglobal_long))
-          self.preglobal_long.throttle_sent = self.preglobal_long.throttle
-          self.preglobal_long.brake_sent = self.preglobal_long.brake
+        if self.long is not None:
+          can_sends.append(subarucan.create_preglobal_es_status(self.packer, CS.es_status_msg, CC.longActive, self.long))
+          can_sends.append(subarucan.create_preglobal_es_brake(self.packer, CS.es_brake_msg, CC.longActive, self.long))
+          self.long.throttle_sent = self.long.throttle
+          self.long.brake_sent = self.long.brake
 
     else:
       if self.frame % 10 == 0:
