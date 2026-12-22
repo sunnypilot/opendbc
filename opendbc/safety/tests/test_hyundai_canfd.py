@@ -710,6 +710,28 @@ class TestHyundaiCanfdLKASteeringAltAltButtonsHybrid(HyundaiCanfdLKASteeringAltB
 
   TX_MSGS = [[0x110, 0], [0x1CF, 1], [0x362, 0], [0x1AA, 1]]
   GAS_MSG = ("ACCELERATOR_ALT", "ACCELERATOR_PEDAL")
+
+  @parameterized("expected_step, unexpected_step", [(1, 2), (2, 1)])
+  def test_hybrid_gas_counter(self, expected_step, unexpected_step):
+    if expected_step == 2:
+      param = self.SAFETY_PARAM | HyundaiSafetyFlags.CANFD_HALF_RATE_HYBRID_GAS
+      self.assertEqual(self.safety.set_safety_hooks(self.SAFETY_MODEL, param), 0)
+
+    def gas_msg(counter):
+      return self.packer.make_can_msg_safety(self.GAS_MSG[0], self.PT_BUS, {"COUNTER": counter % 256})
+
+    # Accept the expected step through rollover, then reject the other profile's step.
+    counter = 250
+    self.assertTrue(self._rx(gas_msg(counter)))
+    for _ in range(common.MAX_WRONG_COUNTERS + 1):
+      counter += expected_step
+      self.assertTrue(self._rx(gas_msg(counter)), f"expected counter {counter % 256}")
+
+    for frame in range(1, common.MAX_WRONG_COUNTERS + 1):
+      counter += unexpected_step
+      self.assertEqual(self._rx(gas_msg(counter)), frame < common.MAX_WRONG_COUNTERS, f"unexpected step on frame {frame}")
+
+
 class TestHyundaiCanfdLKASteeringLongEV(hyundai_common.HyundaiLongitudinalBase, TestHyundaiCanfdLKASteeringEV):
 
   SAFETY_PARAM = HyundaiSafetyFlags.CANFD_LKA_STEER_MSG | HyundaiSafetyFlags.LONG | HyundaiSafetyFlags.EV_GAS
