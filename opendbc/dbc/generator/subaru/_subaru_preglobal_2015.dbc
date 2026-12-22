@@ -57,11 +57,19 @@ BO_ 210 Brake_2: 8 XXX
  SG_ Right_Brake : 48|8@1+ (1,0) [0|255] "" XXX
  SG_ Left_Brake : 56|8@1+ (1,0) [0|255] "" XXX
 
-BO_ 211 Brake_Type: 8 XXX
+BO_ 211 Brake_Type: 7 XXX
+ SG_ Signal1 : 0|8@1+ (1,0) [0|255] "" XXX
+ SG_ Signal2 : 8|8@1+ (1,0) [0|255] "" XXX
+ SG_ Signal3 : 16|5@1+ (1,0) [0|31] "" XXX
  SG_ Brake_Light : 21|1@1+ (1,0) [0|1] "" XXX
+ SG_ Signal4 : 22|2@1+ (1,0) [0|3] "" XXX
+ SG_ Signal5 : 24|8@1+ (1,0) [0|255] "" XXX
  SG_ Speed_Counter : 32|8@1+ (1,0) [0|255] "" XXX
+ SG_ Signal6 : 40|2@1+ (1,0) [0|3] "" XXX
  SG_ Brake_Cruise_On : 42|1@1+ (1,0) [0|1] "" XXX
+ SG_ Signal7 : 43|3@1+ (1,0) [0|7] "" XXX
  SG_ Brake_Pedal_On : 46|1@1+ (1,0) [0|1] "" XXX
+ SG_ Signal8 : 47|1@1+ (1,0) [0|1] "" XXX
  SG_ COUNTER : 48|8@1+ (1,0) [0|255] "" XXX
 
 BO_ 212 Wheel_Speeds: 8 XXX
@@ -124,17 +132,22 @@ BO_ 338 Stalk: 8 XXX
 
 BO_ 352 ES_Brake: 8 XXX
  SG_ Brake_Pressure : 0|16@1+ (1,0) [0|255] "" XXX
+ SG_ PCB_Warning : 16|1@1+ (1,0) [0|1] "" XXX
+ SG_ PCB_Full : 18|1@1+ (1,0) [0|1] "" XXX
+ SG_ PCB_Braking : 19|1@1+ (1,0) [0|1] "" XXX
  SG_ Cruise_Brake_Lights : 20|1@1+ (1,0) [0|1] "" XXX
  SG_ Cruise_Fault : 21|1@1+ (1,0) [0|1] "" XXX
  SG_ Cruise_Brake_Active : 22|1@1+ (1,0) [0|1] "" XXX
  SG_ Cruise_Activated : 23|1@1+ (1,0) [0|1] "" XXX
+ SG_ PCB_Full_2 : 25|1@1+ (1,0) [0|1] "" XXX
+ SG_ PCB_Warning_2 : 27|1@1+ (1,0) [0|1] "" XXX
  SG_ SET_1 : 45|1@0+ (1,0) [0|1] "" XXX
  SG_ COUNTER : 48|3@1+ (1,0) [0|7] "" XXX
  SG_ Checksum : 56|8@1+ (1,0) [0|255] "" XXX
 
 BO_ 353 ES_Distance: 8 XXX
- SG_ Cruise_Throttle : 0|12@1+ (1,0) [0|4095] "" XXX
- SG_ Signal1 : 12|4@1+ (1,0) [0|15] "" XXX
+ SG_ Cruise_Throttle : 0|13@1+ (1,0) [0|8191] "" XXX
+ SG_ Signal1 : 13|3@1+ (1,0) [0|7] "" XXX
  SG_ Car_Follow : 16|1@1+ (1,0) [0|1] "" XXX
  SG_ Signal2 : 17|3@1+ (1,0) [0|7] "" XXX
  SG_ Cruise_Brake_Active : 20|1@1+ (1,0) [0|1] "" XXX
