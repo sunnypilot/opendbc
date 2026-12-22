@@ -254,9 +254,7 @@ class CarInterface(CarInterfaceBase):
                                    CAR.KIA_SELTOS_2023_NON_SCC, CAR.GENESIS_G70_2021_NON_SCC):
       stock_cp.dashcamOnly = True
 
-    ret.intelligentCruiseButtonManagementAvailable = not (stock_cp.flags & HyundaiFlags.CANFD_ALT_BUTTONS) or (
-      candidate == CAR.HYUNDAI_PALISADE_HEV_LX3_HDA2 and lka_steering and bool(ret.flags & HyundaiFlagsSP.CCNC)
-    )
+    ret.intelligentCruiseButtonManagementAvailable = not (stock_cp.flags & HyundaiFlags.CANFD_ALT_BUTTONS)
 
     return ret
 
