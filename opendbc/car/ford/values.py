@@ -50,6 +50,7 @@ class FordFlags(IntFlag):
 
   # Static flags
   CANFD = 1
+  EDGE = 4
 
 
 class RADAR:
@@ -119,6 +120,13 @@ class FordF150LightningPlatform(FordCANFDPlatformConfig):
     self.car_docs = []
 
 
+@dataclass
+class FordEdgePlatformConfig(FordPlatformConfig):
+  def init(self):
+    super().init()
+    self.flags |= FordFlags.EDGE
+
+
 class CAR(Platforms):
   FORD_BRONCO_SPORT_MK1 = FordPlatformConfig(
     [FordCarDocs("Ford Bronco Sport 2021-24")],
@@ -176,6 +184,10 @@ class CAR(Platforms):
   FORD_RANGER_MK2 = FordCANFDPlatformConfig(
     [FordCarDocs("Ford Ranger 2024", "Adaptive Cruise Control with Lane Centering", setup_video="https://www.youtube.com/watch?v=2oJlXCKYOy0")],
     CarSpecs(wheelbase=3.27, steerRatio=17.0),
+  )
+  FORD_EDGE_MK2 = FordEdgePlatformConfig(
+    [FordCarDocs("Ford Edge 2020", "Adaptive Cruise Control with Lane Centering")],
+    CarSpecs(wheelbase=2.85, steerRatio=17.7),
   )
 
 
