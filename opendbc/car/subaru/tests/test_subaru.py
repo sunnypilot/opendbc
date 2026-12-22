@@ -134,6 +134,21 @@ class TestSubaruPreglobalLong(unittest.TestCase):
     for v_ego, throttle in ((1., 2190), (1.5, 2208), (2.15, 2246), (2.85, 2430)):
       self.assertAlmostEqual(throttle, self._control(1., v_ego, 200)["ES_Distance"]["Cruise_Throttle"], delta=100)
 
+  def test_standstill_release(self):
+    # the stock camera takes its standstill hold off in 0.15 s
+    self.assertGreater(self._control(-2., 0., 200)["ES_Brake"]["Brake_Pressure"], 300)
+    self.assertGreater(self._control(0., 0., 200)["ES_Brake"]["Brake_Pressure"], 100)
+    self._control(-2., 0., 200)
+    self.assertEqual(0, self._control(1.5, 0., 20)["ES_Brake"]["Brake_Pressure"])
+    self.assertGreater(self._control(1.5, 0., 5)["ES_Distance"]["Cruise_Throttle"], THROTTLE_INACTIVE)
+    # still gradual while the car is rolling
+    self._control(-2., 0.5, 200)
+    self.assertGreater(self._control(1.5, 0.5, 50)["ES_Brake"]["Brake_Pressure"], 0)
+
+  def test_no_windup_at_standstill(self):
+    # the request would keep growing until the car moves
+    self.assertEqual(0., interp(0., self.tune.ki))
+
   def test_stop_and_go(self):
     # the brake finishes the stop, and is off before the throttle opens
     self.assertGreater(self._control(-0.5, 0.5, 200)["ES_Brake"]["Brake_Pressure"], 100)

@@ -20,6 +20,7 @@ THROTTLE_MAX: Table = ([2., 5., 29.], [2550, 2916, 4250])
 THROTTLE_MAX_ABS = 4100
 
 ACCEL_RATE_LIMIT = 4.0 * DT_CTRL     # m/s^2 per frame
+LAUNCH_RELEASE_RATE = 15.0 * DT_CTRL # m/s^2 per frame, the stock camera releases its standstill hold in 0.15 s
 GRADE_ACCEL_MAX = 1.5                # m/s^2
 LAUNCH_STEP_FULL_ACCEL = 0.3         # m/s^2, request that gets the whole throttle step
 
@@ -74,7 +75,7 @@ LONG_TUNE: dict[str, tuple[LongTune, ...]] = {
     LongTune(
       engine_fw=(b'\xc4"@0\x07',),
       actuator_delay=0.6,
-      ki=([0., 5., 35.], [0.25, 0.25, 0.2]),
+      ki=([0., 2., 5., 35.], [0., 0.25, 0.25, 0.2]),  # none at a standstill, it would build up until the car moves
       throttle_hold=([0., 8., 10., 12., 14., 16., 18., 20., 22., 24., 26., 28., 30., 32., 34., 36., 38.],
                      [1818, 1876, 1958, 1980, 2030, 2030, 2110, 2180, 2245, 2245, 2310, 2374, 2492, 2608, 2751, 2812, 2825]),
       throttle_gain=([1.5, 3., 5.5, 8., 11., 15.5, 21.5], [410, 440, 615, 600, 895, 1250, 1550]),
@@ -142,7 +143,7 @@ class LongController:
     self.update_stock_aeb(aeb_event, CS.es_brake_msg["Brake_Pressure"])
 
     if CC.longActive:
-      self.update_actuators(CC.actuators.accel, CS.out.vEgo)
+      self.update_actuators(CC.actuators.accel, CS.out.vEgo, CS.out.standstill)
     else:
       self.reset()
       self.throttle, self.rpm, self.brake = THROTTLE_INACTIVE, 0, 0
@@ -156,10 +157,12 @@ class LongController:
     else:
       self.stock_aeb = aeb_event and cam_brake > 0 and cam_brake >= self.brake_sent
 
-  def update_actuators(self, accel_cmd: float, v_ego: float):
+  def update_actuators(self, accel_cmd: float, v_ego: float, standstill: bool):
     tune = self.tune
-    self.accel = rate_limit(accel_cmd, self.accel, -ACCEL_RATE_LIMIT, ACCEL_RATE_LIMIT)
-    self.decel_req = self.accel < (DECEL_REQ_OFF if self.decel_req else DECEL_REQ_ON)
+    launching = standstill and accel_cmd > 0.
+    rate_up = LAUNCH_RELEASE_RATE if launching and self.accel < 0. else ACCEL_RATE_LIMIT
+    self.accel = rate_limit(accel_cmd, self.accel, -ACCEL_RATE_LIMIT, rate_up)
+    self.decel_req = self.accel < (DECEL_REQ_OFF if self.decel_req and not launching else DECEL_REQ_ON)
     grade_accel = math.sin(self.pitch.x) * ACCELERATION_DUE_TO_GRAVITY
     accel = self.accel + float(np.clip(grade_accel, -GRADE_ACCEL_MAX, GRADE_ACCEL_MAX))
 
@@ -188,7 +191,7 @@ class LongController:
     self.braking = brake > 0
 
     crawl_brake = interp(v_ego, CRAWL_BRAKE) if self.decel_req else 0.0
-    self.crawl_brake = rate_limit(crawl_brake, self.crawl_brake, -CRAWL_BRAKE_RATE, CRAWL_BRAKE_RATE)
+    self.crawl_brake = rate_limit(crawl_brake, 0.0 if launching else self.crawl_brake, -CRAWL_BRAKE_RATE, CRAWL_BRAKE_RATE)
     full_brake = np.interp(self.accel, [ACCEL_MIN, ACCEL_MIN + FULL_BRAKE_SPAN], [BRAKE_MAX, 0.0])
     brake = max(brake, int(round(self.crawl_brake)), int(round(full_brake)))
 
