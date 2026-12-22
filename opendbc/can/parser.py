@@ -30,6 +30,7 @@ class MessageState:
   counter_fail: int = 0
   first_seen_nanos: int = 0
   last_warning_log_nanos: int = 0
+  counter_step: int = 1
 
   def rate_limited_log(self, last_update_nanos: int, msg: str) -> None:
     if (last_update_nanos - self.last_warning_log_nanos) >= 1_000_000_000:
@@ -88,7 +89,7 @@ class MessageState:
     return True
 
   def update_counter(self, cur_count: int, max_counter: int) -> bool:
-    if (self.counter + 1) % (max_counter + 1) != cur_count:
+    if (self.counter + self.counter_step) % (max_counter + 1) != cur_count:
       self.counter_fail = min(self.counter_fail + 1, MAX_BAD_COUNTER)
     elif self.counter_fail > 0:
       self.counter_fail -= 1

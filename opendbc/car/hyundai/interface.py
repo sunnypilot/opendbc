@@ -87,6 +87,8 @@ class CarInterface(CarInterfaceBase):
         ret.safetyConfigs[-1].safetyParam |= HyundaiSafetyFlags.CANFD_ALT_BUTTONS.value
       if ret.flags & HyundaiFlags.CANFD_CAMERA_SCC:
         ret.safetyConfigs[-1].safetyParam |= HyundaiSafetyFlags.CAMERA_SCC.value
+      if candidate == CAR.HYUNDAI_PALISADE_HEV_LX3_HDA2 and lka_steering:
+        ret.safetyConfigs[-1].safetyParam |= HyundaiSafetyFlags.CANFD_HALF_RATE_HYBRID_GAS.value
 
     else:
       # Shared configuration for non CAN-FD cars
@@ -252,7 +254,9 @@ class CarInterface(CarInterfaceBase):
                                    CAR.KIA_SELTOS_2023_NON_SCC, CAR.GENESIS_G70_2021_NON_SCC):
       stock_cp.dashcamOnly = True
 
-    ret.intelligentCruiseButtonManagementAvailable = not (stock_cp.flags & HyundaiFlags.CANFD_ALT_BUTTONS)
+    ret.intelligentCruiseButtonManagementAvailable = not (stock_cp.flags & HyundaiFlags.CANFD_ALT_BUTTONS) or (
+      candidate == CAR.HYUNDAI_PALISADE_HEV_LX3_HDA2 and lka_steering and bool(ret.flags & HyundaiFlagsSP.CCNC)
+    )
 
     return ret
 

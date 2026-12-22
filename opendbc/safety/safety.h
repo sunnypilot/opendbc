@@ -137,7 +137,7 @@ static int get_addr_check_index(const CANPacket_t *msg, const RxCheck addr_list[
 }
 
 static void update_counter(RxStatus *status, const CanMsgCheck *m, uint8_t counter) {
-  uint8_t expected_counter = (status->last_counter + 1U) % (m->max_counter + 1U);
+  uint8_t expected_counter = (status->last_counter + (m->double_counter_step ? 2U : 1U)) % (m->max_counter + 1U);
   status->wrong_counters += (expected_counter == counter) ? -1 : 1;
   status->wrong_counters = safety_clamp_int(status->wrong_counters, 0, MAX_WRONG_COUNTERS);
   status->last_counter = counter;

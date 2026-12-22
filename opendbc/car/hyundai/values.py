@@ -88,6 +88,7 @@ class HyundaiSafetyFlags(IntFlag):
   CANFD_LKA_STEER_MSG_ALT = 128
   FCEV_GAS = 256
   ALT_LIMITS_2 = 512
+  CANFD_HALF_RATE_HYBRID_GAS = 1024
 
 
 # Hyundai/Kia/Genesis SCC (Smart Cruise Control) and steering architecture:
@@ -385,6 +386,11 @@ class CAR(Platforms):
     ],
     CarSpecs(wheelbase=2.9, steerRatio=15.6 * 1.15, tireStiffnessFactor=0.63),
     flags=HyundaiFlags.MANDO_RADAR | HyundaiFlags.CHECKSUM_CRC8,
+  )
+  HYUNDAI_PALISADE_HEV_LX3_HDA2 = HyundaiCanFDPlatformConfig(
+    [HyundaiCarDocs("Hyundai Palisade Hybrid Calligraphy 2026", "Highway Driving Assist II & Lane Following Assist 2",
+                   car_parts=CarParts.common([CarHarness.hyundai_t]))],
+    CarSpecs(wheelbase=2.97, steerRatio=14.3),
   )
   HYUNDAI_VELOSTER = HyundaiPlatformConfig(
     [HyundaiCarDocs("Hyundai Veloster 2019-20", min_enable_speed=5. * CV.MPH_TO_MS, car_parts=CarParts.common([CarHarness.hyundai_e]))],
