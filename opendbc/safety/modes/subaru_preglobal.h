@@ -130,11 +130,14 @@ static void subaru_preglobal_rx_hook(const CANPacket_t *msg) {
   // still asks for pressure or it asks for more than openpilot. The warning can come without any pressure and
   // outlast the braking. The car has to keep seeing it, or it stops acknowledging it in Brake_Type and the
   // camera faults, which turns off AEB. So the camera also keeps the brake while neither asks for any.
+  // Bits 18 and 25 come with full braking, or alone and without pressure when the driver brakes before the warning.
+  // They have to reach the car too: the camera faulted 0.55 s after they didn't.
   if (msg_matches(msg, MSG_SUBARU_PG_ES_Brake, SUBARU_PG_CAM_BUS)) {
     bool precharge = GET_BIT(msg, 22U) && !safety.cruise_engaged_prev;
     safety.subaru_pcb_warning_prev = safety.subaru_pcb_warning;
     safety.subaru_pcb_warning = subaru_pg_pcb_warning(msg);
-    bool aeb_event = GET_BIT(msg, 19U) || (safety.subaru_pcb_warning != 0U) || precharge;
+    bool full_braking = GET_BIT(msg, 18U) || GET_BIT(msg, 25U);
+    bool aeb_event = GET_BIT(msg, 19U) || full_braking || (safety.subaru_pcb_warning != 0U) || precharge;
     int stock_brake = (int)GET_BYTES_LE(msg, 0, 2);
     if (safety.subaru_stock_aeb) {
       safety.subaru_stock_aeb = (aeb_event && ((stock_brake > 0) || (safety.subaru_brake == 0))) || (stock_brake > safety.subaru_brake);

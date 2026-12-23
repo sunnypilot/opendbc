@@ -194,7 +194,7 @@ class TestSubaruPreglobalLongitudinalSafety(TestSubaruPreglobalReversedDriverTor
     self._rx(self._send_brake_msg(600, 2, Cruise_Brake_Active=1))
     self.assertFalse(self._stock_aeb())
 
-    for bit in ("PCB_Braking", "PCB_Warning", "PCB_Warning_2"):
+    for bit in ("PCB_Braking", "PCB_Full", "PCB_Full_2", "PCB_Warning", "PCB_Warning_2"):
       self.assertTrue(self._tx(self._send_brake_msg(100)))
       for pressure, event, stock_aeb in ((0, 1, False), (99, 1, False), (100, 1, True),
                                          (1, 1, True),       # keeps it while the event asks for any pressure
@@ -208,7 +208,7 @@ class TestSubaruPreglobalLongitudinalSafety(TestSubaruPreglobalReversedDriverTor
 
   def test_stock_aeb_any_pressure(self):
     # with openpilot not braking, the camera has the whole event, also before and after its braking
-    for bit in ("PCB_Braking", "PCB_Warning", "PCB_Warning_2"):
+    for bit in ("PCB_Braking", "PCB_Full", "PCB_Full_2", "PCB_Warning", "PCB_Warning_2"):
       for pressure, event, stock_aeb in ((0, 0, False), (1, 0, False), (0, 1, True), (1, 1, True), (0, 1, True), (0, 0, False)):
         self._rx(self._send_brake_msg(pressure, 2, **{bit: event}))
         self.assertEqual(stock_aeb, self._stock_aeb(), (bit, pressure, event))
@@ -273,6 +273,12 @@ class TestSubaruPreglobalLongitudinalSafety(TestSubaruPreglobalReversedDriverTor
         if aeb_event and pressure >= 100:
           self.assertEqual(pressure, car_brake, name)
       self.assertFalse(self._stock_aeb())
+
+  def test_logged_driver_braking(self):
+    # only bits 18 and 25, without a warning or any pressure
+    for n, dat in enumerate(map(bytes.fromhex, AEB_EVENTS["driver_braking_frames"].split())):
+      self._rx(libsafety_py.make_CANPacket(0x160, 2, dat))
+      self.assertEqual(n > 0, self._stock_aeb())
 
   def test_logged_acc_braking(self):
     for _, _, car_brake in self._replay(AEB_EVENTS["acc_braking_frames"], True, 0):
