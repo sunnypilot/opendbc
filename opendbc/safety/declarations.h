@@ -365,6 +365,8 @@ typedef struct {
   uint8_t subaru_brake_pedal_idx;
   bool subaru_stock_aeb;
   int subaru_brake;
+  uint32_t subaru_pcb_warning;
+  uint32_t subaru_pcb_warning_prev;
 
   // MADS, see sunnypilot/mads.h
   ButtonState mads_button_press;

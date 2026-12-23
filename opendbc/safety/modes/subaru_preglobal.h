@@ -66,6 +66,11 @@ static bool subaru_pg_seen_brake_pedal(bool pressed) {
   return seen;
 }
 
+static uint32_t subaru_pg_pcb_warning(const CANPacket_t *msg) {
+  const uint32_t SUBARU_PG_PCB_WARNING_BITS = 0x08010000U;  // bits 16 and 27 of ES_Brake
+  return GET_BYTES_LE(msg, 0, 4) & SUBARU_PG_PCB_WARNING_BITS;
+}
+
 static LongitudinalLimits subaru_pg_long_limits(void) {
   // Holding speed takes more throttle the faster the car goes, so a flat limit is too loose at low speed.
   // This keeps every car with a longitudinal tune under 2 m/s^2; check it before adding one.
@@ -122,15 +127,19 @@ static void subaru_preglobal_rx_hook(const CANPacket_t *msg) {
   // Stock AEB. Bits 16 and 27 are the warning, bit 19 the braking stage. Bit 22 (Cruise_Brake_Active) with
   // cruise off is the pre-charge that leads them; normal ACC braking sets only that one, with cruise on.
   // The camera takes the brake when it asks for at least as much as openpilot, and keeps it while its event
-  // still asks for pressure or it asks for more than openpilot. The warning bits outlast the braking.
+  // still asks for pressure or it asks for more than openpilot. The warning can come without any pressure and
+  // outlast the braking. The car has to keep seeing it, or it stops acknowledging it in Brake_Type and the
+  // camera faults, which turns off AEB. So the camera also keeps the brake while neither asks for any.
   if (msg_matches(msg, MSG_SUBARU_PG_ES_Brake, SUBARU_PG_CAM_BUS)) {
     bool precharge = GET_BIT(msg, 22U) && !safety.cruise_engaged_prev;
-    bool aeb_event = GET_BIT(msg, 19U) || GET_BIT(msg, 16U) || GET_BIT(msg, 27U) || precharge;
+    safety.subaru_pcb_warning_prev = safety.subaru_pcb_warning;
+    safety.subaru_pcb_warning = subaru_pg_pcb_warning(msg);
+    bool aeb_event = GET_BIT(msg, 19U) || (safety.subaru_pcb_warning != 0U) || precharge;
     int stock_brake = (int)GET_BYTES_LE(msg, 0, 2);
     if (safety.subaru_stock_aeb) {
-      safety.subaru_stock_aeb = (aeb_event && (stock_brake > 0)) || (stock_brake > safety.subaru_brake);
+      safety.subaru_stock_aeb = (aeb_event && ((stock_brake > 0) || (safety.subaru_brake == 0))) || (stock_brake > safety.subaru_brake);
     } else {
-      safety.subaru_stock_aeb = aeb_event && (stock_brake > 0) && (stock_brake >= safety.subaru_brake);
+      safety.subaru_stock_aeb = aeb_event && (stock_brake >= safety.subaru_brake);
     }
   }
 
@@ -171,8 +180,9 @@ static bool subaru_preglobal_tx_hook(const CANPacket_t *msg) {
 
     if (msg->addr == MSG_SUBARU_PG_ES_Brake) {
       const int brake = (int)GET_BYTES_LE(msg, 0, 2);
-      // only the camera may claim AEB
-      const bool aeb_claim = GET_BIT(msg, 16U) || GET_BIT(msg, 18U) || GET_BIT(msg, 19U) || GET_BIT(msg, 25U) || GET_BIT(msg, 27U);
+      // only the camera may claim AEB. openpilot can relay the warning from the camera's last two messages
+      const uint32_t false_warning = subaru_pg_pcb_warning(msg) & ~(safety.subaru_pcb_warning | safety.subaru_pcb_warning_prev);
+      const bool aeb_claim = (false_warning != 0U) || GET_BIT(msg, 18U) || GET_BIT(msg, 19U) || GET_BIT(msg, 25U);
       violation = longitudinal_brake_checks(brake, limits) || aeb_claim;
       // a refused brake can't hold off stock AEB
       safety.subaru_brake = violation ? 0 : brake;
