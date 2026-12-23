@@ -168,7 +168,8 @@ class TestSubaruPreglobalLong(unittest.TestCase):
     self._control(1., 10., 100)
     # logged from a 2019 Outback: pre-charge, warning, braking, full braking
     for dat, cruise, fcw, aeb in (("1400c000000007db", 0, False, False), ("1400c108000000dd", 1, True, False),
-                                  ("ef03990800000497", 1, True, True), ("57049d0a00000002", 1, True, True)):
+                                  ("ef03990800000497", 1, True, True), ("57049d0a00000002", 1, True, True),
+                                  ("000004020000040a", 0, False, False)):
       self._camera()
       self.assertGreater(self._control(1., 10., 10)["ES_Distance"]["Cruise_Throttle"], THROTTLE_INACTIVE)
       self._camera(cruise)

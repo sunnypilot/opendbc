@@ -107,7 +107,7 @@ def preglobal_aeb_event(CS) -> bool:
   # matches subaru_stock_aeb in safety/modes/subaru_preglobal.h
   cam = CS.es_brake_msg
   precharge = cam["Cruise_Brake_Active"] and not CS.out.cruiseState.enabled
-  return bool(cam["PCB_Braking"] or cam["PCB_Warning"] or cam["PCB_Warning_2"] or precharge)
+  return bool(precharge or any(cam[s] for s in ("PCB_Braking", "PCB_Full", "PCB_Full_2", "PCB_Warning", "PCB_Warning_2")))
 
 
 class LongController:
