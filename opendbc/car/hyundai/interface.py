@@ -87,6 +87,8 @@ class CarInterface(CarInterfaceBase):
         ret.safetyConfigs[-1].safetyParam |= HyundaiSafetyFlags.CANFD_ALT_BUTTONS.value
       if ret.flags & HyundaiFlags.CANFD_CAMERA_SCC:
         ret.safetyConfigs[-1].safetyParam |= HyundaiSafetyFlags.CAMERA_SCC.value
+      if candidate == CAR.HYUNDAI_PALISADE_HEV_LX3_HDA2 and lka_steering:
+        ret.safetyConfigs[-1].safetyParam |= HyundaiSafetyFlags.CANFD_HALF_RATE_HYBRID_GAS.value
 
     else:
       # Shared configuration for non CAN-FD cars

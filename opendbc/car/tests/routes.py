@@ -425,6 +425,7 @@ routes = [
   #CarTestRoute("XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX", HYUNDAI.KIA_EV9),  # 2025 HDA1 Angle Control
   #CarTestRoute("1635e7fee82dec3b/00000000--aa7efe7199", HYUNDAI.KIA_SPORTAGE_HEV_2026),  # 2025 Angle Control
   #CarTestRoute("bf5d5a62cc79a28e/00000002--4d370e2bc2", HYUNDAI.GENESIS_GV80_2025),
+  CarTestRoute("210d62325dcbf148/0000023a--67aa130ec8", HYUNDAI.HYUNDAI_PALISADE_HEV_LX3_HDA2, segment=4),  # 2026 hybrid, ccNC, LKA steering
   CarTestRoute("355c475957beb901/00000005--afeab070c7", HYUNDAI.HYUNDAI_IONIQ_5_PE),  # LFA steering
   CarTestRoute("355c475957beb901/00000003--043d8a2e45", HYUNDAI.HYUNDAI_IONIQ_5_PE),  # LFA steering, openpilot longitudinal
   CarTestRoute("97ca61196eb73e0d/000001cf--44d7ac5bbd", HYUNDAI.HYUNDAI_KONA_2ND_GEN, segment=4),  # 2024 hybrid, ccNC, LFA steering
