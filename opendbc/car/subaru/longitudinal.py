@@ -26,8 +26,9 @@ LAUNCH_STEP_FULL_ACCEL = 0.3         # m/s^2, request that gets the whole thrott
 
 # Hysteresis on whether a deceleration is requested
 DECEL_REQ_ON, DECEL_REQ_OFF = -0.05, 0.35    # m/s^2
-# Close the throttle for any deceleration near a stop, where the car creeps against its own brake
-DECEL_THROTTLE_KEEP: Table = ([1., 3.], [0., 1.])
+# Close the throttle for any deceleration near a stop, where the car creeps against its own brake. Not at 5 mph:
+# holding it takes small requests that stay inside the hysteresis, and the car swung from 3.6 to 6.6 mph.
+DECEL_THROTTLE_KEEP: Table = ([1., 2.], [0., 1.])
 # Minimum brake to finish a stop, ramped in
 CRAWL_BRAKE: Table = ([0.8, 1.5], [130., 0.])
 CRAWL_BRAKE_RATE = 130. / 0.39 * DT_CTRL     # per frame

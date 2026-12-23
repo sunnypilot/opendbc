@@ -11,6 +11,7 @@ from opendbc.car.can_definitions import CanData
 from opendbc.car.car_helpers import interfaces
 from opendbc.car.subaru import subarucan
 from opendbc.car.subaru.fingerprints import FW_VERSIONS
+from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.subaru.longitudinal import LONG_TUNE, THROTTLE_INACTIVE, THROTTLE_MAX_ABS, THROTTLE_MIN, interp
 from opendbc.car.subaru.values import CAR, DBC, SubaruSafetyFlags
 from opendbc.sunnypilot.car.subaru.values_ext import SubaruFlagsSP
@@ -127,6 +128,18 @@ class TestSubaruPreglobalLong(unittest.TestCase):
       self.assertGreater(vl["ES_Brake"]["Brake_Pressure"], 0)
     # more throttle to hold speed uphill
     self.assertGreater(self._control(0., 20., 400, pitch=0.05)["ES_Distance"]["Cruise_Throttle"], interp(20., self.tune.throttle_hold))
+
+  def test_hold_low_speed(self):
+    # as in slow traffic. Small requests, up and down, must not switch the throttle.
+    for v_ego in (4.5 * CV.MPH_TO_MS, 5. * CV.MPH_TO_MS, 6.5 * CV.MPH_TO_MS):
+      self._control(-0.1, v_ego, 200)
+      accels = np.concatenate([np.arange(-0.1, 0.5, 0.01), np.arange(0.5, -0.1, -0.01)]).tolist()
+      throttles = [self._control(accel, v_ego, 5)["ES_Distance"]["Cruise_Throttle"] for accel in accels]
+      self.assertLess(np.abs(np.diff(throttles)).max(), 80, v_ego)
+
+  def test_closed_throttle_near_a_stop(self):
+    self.assertEqual(THROTTLE_MIN, self._control(-0.1, 1., 200)["ES_Distance"]["Cruise_Throttle"])
+    self.assertEqual(THROTTLE_MIN, self._control(0.2, 1., 200)["ES_Distance"]["Cruise_Throttle"])
 
   def test_pull_away(self):
     # throttle for 1 m/s^2 on a flat road, from 22 pull-aways of a 2019 Outback. They differ by
