@@ -175,9 +175,20 @@ class TestSubaruPreglobalLong(unittest.TestCase):
       self._update([CanData(0x160, bytes.fromhex(dat), 2)])
       self.assertEqual((fcw, aeb), (self.CI.CS.out.stockFcw, self.CI.CS.out.stockAeb))
       self.assertEqual(THROTTLE_MIN, self._control(1., 10.)["ES_Distance"]["Cruise_Throttle"])
+    # the warning alone closes the throttle too, but openpilot can still brake
+    self._camera(PCB_Warning=1, PCB_Warning_2=1)
+    self.assertEqual(THROTTLE_MIN, self._control(1., 10., 10)["ES_Distance"]["Cruise_Throttle"])
+    brake = self._control(-2., 10., 200)["ES_Brake"]
+    self.assertGreater(brake["Brake_Pressure"], 100)
+    self.assertFalse(self.CI.CC.long.stock_aeb)
+    # and then carries the warning, never the braking stage
+    self.assertEqual((1, 1), (brake["PCB_Warning"], brake["PCB_Warning_2"]))
+    self._camera(PCB_Braking=1, PCB_Full=1, PCB_Full_2=1)
+    brake = self._control(-2., 10., 10)["ES_Brake"]
+    self.assertEqual(0, sum(brake[s] for s in brake if s.startswith("PCB")))
     # not for its ACC braking
     self._camera()
-    self._control(1., 10.)
+    self._control(1., 10., 200)
     self._camera(Brake_Pressure=600, Cruise_Brake_Active=1)
     self.assertGreater(self._control(1., 10., 10)["ES_Distance"]["Cruise_Throttle"], THROTTLE_INACTIVE)
 

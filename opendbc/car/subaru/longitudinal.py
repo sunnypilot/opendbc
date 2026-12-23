@@ -152,10 +152,11 @@ class LongController:
     self.update_gas_tap(CC, CS)
 
   def update_stock_aeb(self, aeb_event: bool, cam_brake: float):
+    # matches subaru_stock_aeb in safety/modes/subaru_preglobal.h
     if self.stock_aeb:
-      self.stock_aeb = (aeb_event and cam_brake > 0) or cam_brake > self.brake_sent
+      self.stock_aeb = (aeb_event and (cam_brake > 0 or self.brake_sent == 0)) or cam_brake > self.brake_sent
     else:
-      self.stock_aeb = aeb_event and cam_brake > 0 and cam_brake >= self.brake_sent
+      self.stock_aeb = aeb_event and cam_brake >= self.brake_sent
 
   def update_actuators(self, accel_cmd: float, v_ego: float, standstill: bool):
     tune = self.tune

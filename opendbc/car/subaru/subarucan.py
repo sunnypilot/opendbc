@@ -357,6 +357,9 @@ def create_preglobal_es_brake(packer, es_brake_msg, long_active, long):
     "Brake_Pressure": long.brake,
     "Cruise_Brake_Active": long.brake > 0,
     "Cruise_Brake_Lights": long.brake_lamp,
+    # the camera faults if the car doesn't acknowledge its collision warning
+    "PCB_Warning": es_brake_msg["PCB_Warning"],
+    "PCB_Warning_2": es_brake_msg["PCB_Warning_2"],
   }
   values["Checksum"] = subaru_preglobal_checksum(packer, values, "ES_Brake")
 
