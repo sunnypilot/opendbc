@@ -12,7 +12,7 @@ from opendbc.sunnypilot.car.subaru.values_ext import SubaruSafetyFlagsSP
 import opendbc.safety.tests.common as common
 from opendbc.safety.tests.libsafety import libsafety_py
 
-# the stock camera's ES_Brake during eight AEB events, and during its normal ACC braking
+# the stock camera's ES_Brake during ten AEB events, and during its normal ACC braking
 AEB_EVENTS = json.loads((Path(__file__).parent / "subaru_preglobal_aeb_events.json").read_text())
 
 
