@@ -256,6 +256,14 @@ FW_VERSIONS_EXT = {
       b'\xf1\x00DEE MFC  AT KOR LHD 1.00 1.00 99211-DB100 211206',
     ],
   },
+  CAR.HYUNDAI_KONA_2022: {
+    (Ecu.fwdCamera, 0x7c4, None): [
+      b'\xf1\x00OSP LKA  AT MES LHD 1.00 1.01 99211-J9100 801',
+    ],
+    (Ecu.eps, 0x7d4, None): [
+      b'\xf1\x00OSP MDPS C 1.00 1.01 56310J9280\x00 4OPEC101',
+    ],
+  },
   CAR.HYUNDAI_KONA_EV: {
     (Ecu.fwdCamera, 0x7c4, None): [
       b'\xf1\x00OE2 LKAS AT EUR RHD 1.00 1.00 95740-K4200 200',
