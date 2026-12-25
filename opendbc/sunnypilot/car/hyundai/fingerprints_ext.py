@@ -197,6 +197,14 @@ FW_VERSIONS_EXT = {
       b'\xf1\x00MV  MFC  AT CAN LHD 1.00 1.02 99211-DO100 241223',
     ],
   },
+  CAR.KIA_EV5: {
+    (Ecu.fwdRadar, 0x7d0, None): [
+      b'\xf1\x00OV__ RDR -----      1.00 1.01 99110-X9000         ',
+    ],
+    (Ecu.fwdCamera, 0x7c4, None): [
+      b'\xf1\x00OV1 MFC  AT CAN LHD 1.00 1.04 99211-X9000 251119',
+    ],
+  },
   CAR.HYUNDAI_IONIQ_5_PE: {
     (Ecu.fwdRadar, 0x7d0, None): [
       b'\xf1\x00NE__ RDR -----      1.00 1.00 99110-PI000         ',
