@@ -535,6 +535,16 @@
     ],
     "package": "Co-Pilot360 Assist+"
   },
+  "Ford Edge 2020": {
+    "platform": "FORD_EDGE_MK2",
+    "make": "Ford",
+    "brand": "ford",
+    "model": "Edge",
+    "year": [
+      "2020"
+    ],
+    "package": "Adaptive Cruise Control with Lane Centering"
+  },
   "Ford Escape 2020-22": {
     "platform": "FORD_ESCAPE_MK4",
     "make": "Ford",
