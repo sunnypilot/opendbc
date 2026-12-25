@@ -59,10 +59,10 @@ static uint8_t hyundai_canfd_get_counter(const CANPacket_t *msg) {
   if (GET_LEN(msg) == 8U) {
     ret = msg->data[1] >> 4;
   } else if (safety_setup.hyundai_canfd_accel_counter_7bit && (msg->addr == 0x35U)) {
-    // Kia EV5: ACCELERATOR counter is 7 bits, in data[2] bits 1-7 (bit 0 is always set)
+    // ACCELERATOR counter is 7 bits, in data[2] bits 1-7 (bit 0 is always set)
     ret = msg->data[2] >> 1;
   } else if (safety_setup.hyundai_canfd_buttons_10b && (msg->addr == 0x10bU)) {
-    // Kia EV5: the cruise buttons counter also steps by 2 over odd values
+    // the cruise buttons counter also steps by 2 over odd values
     ret = msg->data[2] >> 1;
   } else {
     ret = msg->data[2];
@@ -97,7 +97,7 @@ static void hyundai_canfd_rx_hook(const CANPacket_t *msg) {
     bool main_button = false;
     uint8_t cruise_button = 0U;
     if (button_addr == 0x10bU) {
-      // Kia EV5: buttons in byte 10, main button bit 83, LFA button bit 87
+      // buttons in byte 10, main button bit 83, LFA button bit 87
       cruise_button = msg->data[10] & 0x7U;
       main_button = GET_BIT(msg, 83U);
       safety.mads_button_press = GET_BIT(msg, 87U) ? MADS_BUTTON_PRESSED : MADS_BUTTON_NOT_PRESSED;
@@ -490,7 +490,7 @@ static safety_config hyundai_canfd_init(uint16_t param) {
         HYUNDAI_CANFD_SCC_ADDR_CHECK(2)
       };
 
-      // Kia EV5: cruise buttons on 0x10b at 25 Hz, with the same 7-bit counter as ACCELERATOR.
+      // cruise buttons on 0x10b at 25 Hz, with the same 7-bit counter as ACCELERATOR.
       // Checksum not checked, like the other button messages (the common checksum has no 16-byte variant)
       static const RxCheck hyundai_canfd_buttons_10b_accel_counter_7bit_rx_checks[] = {
         {.msg = {{0x35, 0, 32, 50U, .max_counter = 0x7fU, .ignore_quality_flag = true}, { 0 }, { 0 }}},

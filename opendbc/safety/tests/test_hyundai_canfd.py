@@ -517,7 +517,7 @@ class TestHyundaiCanfdLFASteeringAltButtons(TestHyundaiCanfdLFASteeringAltButton
 
 
 class TestHyundaiCanfdLFASteeringAccelCounter7BitBase(TestHyundaiCanfdLFASteeringAltButtonsBase):
-  # Kia EV5: the ACCELERATOR counter steps by 2 over odd values, so safety reads it as a 7-bit counter
+  # the ACCELERATOR counter steps by 2 over odd values, so safety reads it as a 7-bit counter
   GAS_MSG = ("ACCELERATOR", "ACCELERATOR_PEDAL")
   SCC_BUS = 2
   EXTRA_SAFETY_PARAM = HyundaiSafetyFlags.EV_GAS | HyundaiSafetyFlags.CAMERA_SCC
@@ -541,7 +541,7 @@ class TestHyundaiCanfdLFASteeringAccelCounter7BitBase(TestHyundaiCanfdLFASteerin
 
 
 class TestHyundaiCanfdLFASteeringButtons10B(TestHyundaiCanfdLFASteeringAccelCounter7BitBase):
-  # Kia EV5: cruise buttons on 0x10b, whose counter also steps by 2 over odd values
+  # cruise buttons on 0x10b, whose counter also steps by 2 over odd values
   _safety_param_sp = HyundaiSafetyFlagsSP.CANFD_ACCEL_COUNTER_7BIT | HyundaiSafetyFlagsSP.CANFD_BUTTONS_10B
 
   def setUp(self):
@@ -554,11 +554,11 @@ class TestHyundaiCanfdLFASteeringButtons10B(TestHyundaiCanfdLFASteeringAccelCoun
 
   def _button_msg(self, buttons, main_button=0, bus=1):
     values = self._next_button_values({"CRUISE_BUTTONS": buttons, "ADAPTIVE_CRUISE_MAIN_BTN": main_button})
-    return self.packer.make_can_msg_safety("CRUISE_BUTTONS_EV5", self.PT_BUS, values)
+    return self.packer.make_can_msg_safety("CRUISE_BUTTONS_ALT_2", self.PT_BUS, values)
 
   def _lkas_button_msg(self, enabled):
     values = self._next_button_values({"LDA_BTN": enabled})
-    return self.packer.make_can_msg_safety("CRUISE_BUTTONS_EV5", self.PT_BUS, values)
+    return self.packer.make_can_msg_safety("CRUISE_BUTTONS_ALT_2", self.PT_BUS, values)
 
   def _rx_check_msg(self, addr, bus, values=None):
     if addr == 0x10b:
@@ -566,7 +566,7 @@ class TestHyundaiCanfdLFASteeringButtons10B(TestHyundaiCanfdLFASteeringAccelCoun
     return super()._rx_check_msg(addr, bus, values)
 
   def test_alt_buttons_ignored(self):
-    # with the EV5 flag, presses on 0x1aa must not count as user interaction
+    # with the 0x10b buttons flag, presses on 0x1aa must not count as user interaction
     self._rx(self._pcm_status_msg(False))
     self._rx(self.packer.make_can_msg_safety("CRUISE_BUTTONS_ALT", self.PT_BUS, {"CRUISE_BUTTONS": 1}))
     self.safety.set_controls_allowed(False)
