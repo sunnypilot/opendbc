@@ -114,16 +114,15 @@ class CarState(CarStateBase, CarStateExt):
     ret.stockFcw = bool(ext_cp.vl["ACC_10"]["AWV2_Freigabe"])
     ret.stockAeb = bool(ext_cp.vl["ACC_10"]["ANB_Teilbremsung_Freigabe"]) or bool(ext_cp.vl["ACC_10"]["ANB_Zielbremsung_Freigabe"])
 
-    non_acc = bool(self.CP_SP.flags & VolkswagenFlagsSP.NON_ACC)
-    if not non_acc:
+    if not self.CP_SP.flags & VolkswagenFlagsSP.NON_ACC:
       self.acc_type = ext_cp.vl["ACC_06"]["ACC_Typ"]
     self.esp_hold_confirmation = bool(pt_cp.vl["ESP_21"]["ESP_Haltebestaetigung"])
-    acc_limiter_mode = not non_acc and ext_cp.vl["ACC_02"]["ACC_Gesetzte_Zeitluecke"] == 0
+    acc_limiter_mode = ext_cp.vl["ACC_02"]["ACC_Gesetzte_Zeitluecke"] == 0
     speed_limiter_mode = bool(pt_cp.vl["TSK_06"]["TSK_Limiter_ausgewaehlt"])
 
     ret.cruiseState.available = pt_cp.vl["TSK_06"]["TSK_Status"] in (2, 3, 4, 5)
     ret.cruiseState.enabled = pt_cp.vl["TSK_06"]["TSK_Status"] in (3, 4, 5)
-    ret.cruiseState.speed = ext_cp.vl["ACC_02"]["ACC_Wunschgeschw_02"] * CV.KPH_TO_MS if self.CP.pcmCruise and not non_acc else 0
+    ret.cruiseState.speed = ext_cp.vl["ACC_02"]["ACC_Wunschgeschw_02"] * CV.KPH_TO_MS if self.CP.pcmCruise else 0
     ret.accFaulted = pt_cp.vl["TSK_06"]["TSK_Status"] in (6, 7)
 
     ret.leftBlinker = bool(pt_cp.vl["Blinkmodi_02"]["Comfort_Signal_Left"])
