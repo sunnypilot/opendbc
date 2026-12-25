@@ -90,7 +90,7 @@ class CarInterface(CarInterfaceBase):
     # TODO: make an adas dbc file for dsu-less models
     ret.radarUnavailable = Bus.radar not in DBC[candidate] or candidate in (NO_DSU_CAR - TSS2_CAR)
 
-    # since we don't yet parse radar on TSS2/TSS-P radar-based ACC cars, gate longitudinal behind experimental toggle
+    # TSS2 radar-based ACC cars require disabling the radar for openpilot longitudinal, so gate behind experimental toggle
     if ret.flags & ToyotaFlags.RADAR_ACC:
       ret.alphaLongitudinalAvailable = True
 
@@ -161,7 +161,7 @@ class CarInterface(CarInterfaceBase):
 
     # reuse logic from _get_params
     # if the smartDSU is detected, openpilot can send ACC_CONTROL and the smartDSU will block it from the DSU or radar.
-    # since we don't yet parse radar on TSS2/TSS-P radar-based ACC cars, gate longitudinal behind experimental toggle
+    # TSS2 radar-based ACC cars require disabling the radar (or a smartDSU/CAN filter) for openpilot longitudinal
     stock_cp.alphaLongitudinalAvailable = use_sdsu or candidate in RADAR_ACC_CAR
 
     if use_sdsu:
