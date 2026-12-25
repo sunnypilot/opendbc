@@ -188,20 +188,12 @@ class CarInterface(CarInterfaceBase):
     if stock_cp.flags & HyundaiFlags.ALT_LIMITS_2:
       stock_cp.dashcamOnly = False
 
-    if ret.flags & HyundaiFlagsSP.NON_SCC:
-      stock_cp.alphaLongitudinalAvailable = False
-      stock_cp.openpilotLongitudinalControl = False
-      stock_cp.pcmCruise = True
-      ret.safetyParam |= HyundaiSafetyFlagsSP.NON_SCC
-
-    # untested non-SCC platforms, need user validations
-    if stock_cp.carFingerprint in (CAR.HYUNDAI_BAYON_1ST_GEN_NON_SCC, CAR.KIA_FORTE_2021_NON_SCC,
-                                   CAR.KIA_SELTOS_2023_NON_SCC, CAR.GENESIS_G70_2021_NON_SCC):
-      stock_cp.dashcamOnly = True
-
     if stock_cp.flags & HyundaiFlags.CANFD:
       if 0x1fa in fingerprint[CAN.ECAN]:
         ret.flags |= HyundaiFlagsSP.SPEED_LIMIT_AVAILABLE.value
+
+      if any(0x161 in fingerprint[b] and 0x162 in fingerprint[b] for b in (CAN.ECAN, CAN.CAM)):
+        ret.flags |= HyundaiFlagsSP.CCNC.value
     else:
       # Detect smartMDPS, which bypasses EPS low-speed lockout, allowing sunnypilot to send steering commands down to 0
       if 0x2AA in fingerprint[0]:
@@ -213,6 +205,45 @@ class CarInterface(CarInterfaceBase):
 
       if 0x53E in fingerprint[2]:
         ret.flags |= HyundaiFlagsSP.HAS_LKAS12.value
+
+    if ret.flags & HyundaiFlagsSP.CCNC and not lka_steering:
+      ret.safetyParam |= HyundaiSafetyFlagsSP.CCNC
+
+      # the front radar of ccNC cars without HDA II is on a private bus with the camera, which sends SCC
+      if stock_cp.flags & HyundaiFlags.CANFD_RADAR_SCC:
+        stock_cp.flags = (stock_cp.flags & ~HyundaiFlags.CANFD_RADAR_SCC.value) | HyundaiFlags.CANFD_CAMERA_SCC.value
+        stock_cp.safetyConfigs[-1].safetyParam |= HyundaiSafetyFlags.CAMERA_SCC.value
+        stock_cp.radarUnavailable = False
+
+      # camera SCC disables no ECU under long, so CANFD_NO_RADAR_DISABLE does not apply
+      if stock_cp.flags & HyundaiFlags.CANFD_NO_RADAR_DISABLE:
+        stock_cp.alphaLongitudinalAvailable = True
+        if alpha_long:
+          stock_cp.openpilotLongitudinalControl = True
+          stock_cp.pcmCruise = False
+          stock_cp.safetyConfigs[-1].safetyParam |= HyundaiSafetyFlags.LONG.value
+
+    if ret.flags & HyundaiFlagsSP.CCNC and lka_steering:
+      # this needs to be figured out for ccNC cars with an ADAS Driving ECU
+      stock_cp.alphaLongitudinalAvailable = False
+      stock_cp.openpilotLongitudinalControl = False
+      stock_cp.pcmCruise = True
+      stock_cp.safetyConfigs[-1].safetyParam &= ~HyundaiSafetyFlags.LONG.value
+
+      if 0x1cf not in fingerprint[CAN.ECAN]:
+        stock_cp.flags |= HyundaiFlags.CANFD_ALT_BUTTONS.value
+        stock_cp.safetyConfigs[-1].safetyParam |= HyundaiSafetyFlags.CANFD_ALT_BUTTONS.value
+
+    if ret.flags & HyundaiFlagsSP.NON_SCC:
+      stock_cp.alphaLongitudinalAvailable = False
+      stock_cp.openpilotLongitudinalControl = False
+      stock_cp.pcmCruise = True
+      ret.safetyParam |= HyundaiSafetyFlagsSP.NON_SCC
+
+    # untested non-SCC platforms, need user validations
+    if stock_cp.carFingerprint in (CAR.HYUNDAI_BAYON_1ST_GEN_NON_SCC, CAR.KIA_FORTE_2021_NON_SCC,
+                                   CAR.KIA_SELTOS_2023_NON_SCC, CAR.GENESIS_G70_2021_NON_SCC):
+      stock_cp.dashcamOnly = True
 
     ret.intelligentCruiseButtonManagementAvailable = not (stock_cp.flags & HyundaiFlags.CANFD_ALT_BUTTONS)
 
