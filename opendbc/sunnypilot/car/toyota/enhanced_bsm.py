@@ -37,7 +37,8 @@ DEFAULT_BSM_CONFIG = BsmConfig(left_side=0x41, right_side=0x42, use_d2=True)
 
 PLATFORM_BSM_CONFIGS: dict[str, BsmConfig] = {
   # 2018-20 Camry / Camry Hybrid: 0x42 is the LEFT module, 0x41 is the RIGHT module.
-  # D2 idles at ~145 (right) / ~240 (left), so it can't be used; D1 is 0-1 idle, 48-49 detected.
+  # D1 is ~0-6 idle, 48-55 detected. D2 can't be used, its idle value differs per car:
+  # ~240 left / ~145 right on a 2018 Hybrid, ~141 left / ~0-7 or 251-255 right on a 2020 SE.
   str(CAR.TOYOTA_CAMRY): BsmConfig(left_side=0x42, right_side=0x41, use_d2=False),
 }
 
