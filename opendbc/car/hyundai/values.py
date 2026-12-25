@@ -301,7 +301,7 @@ class CAR(Platforms):
     [
       HyundaiCarDocs("Hyundai Kona Electric (with HDA II, Korea only) 2023", video="https://www.youtube.com/watch?v=U2fOCmcQ8hw",
                      car_parts=CarParts.common([CarHarness.hyundai_r])),
-      HyundaiCarDocs("Hyundai Kona Electric (without HDA II) 2024-26", car_parts=CarParts.common([CarHarness.hyundai_a])),
+      HyundaiCarDocs("Hyundai Kona Electric (without HDA II) 2024-27", car_parts=CarParts.common([CarHarness.hyundai_a])),
     ],
     CarSpecs(wheelbase=2.66, steerRatio=13.6, tireStiffnessFactor=0.385),
     flags=HyundaiFlags.EV | HyundaiFlags.CANFD_NO_RADAR_DISABLE,
