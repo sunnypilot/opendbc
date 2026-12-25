@@ -524,7 +524,7 @@ static safety_config hyundai_canfd_init(uint16_t param) {
         SET_TX_MSGS(hyundai_canfd_lfa_steering_camera_scc_tx_msgs, ret);
       }
 
-      if (safety_setup.hyundai_canfd_alt_buttons && safety_setup.hyundai_canfd_accel_counter_7bit && safety_setup.hyundai_canfd_buttons_10b) {
+      if (safety_setup.hyundai_canfd_buttons_10b) {
         SET_RX_CHECKS(hyundai_canfd_buttons_10b_accel_counter_7bit_rx_checks, ret);
       } else if (safety_setup.hyundai_canfd_alt_buttons) {
         SET_RX_CHECKS(hyundai_canfd_alt_buttons_rx_checks, ret);
