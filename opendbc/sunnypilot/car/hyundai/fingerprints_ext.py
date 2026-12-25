@@ -244,6 +244,11 @@ FW_VERSIONS_EXT = {
       b'\xf1\x00SP2_ SCC F-CUP      1.00 1.01 99110-Q5500         ',
     ],
   },
+  CAR.KIA_NIRO_HEV_2ND_GEN: {
+    (Ecu.fwdCamera, 0x7c4, None): [
+      b'\xf1\x00SG2HMFC  AT EUR RHD 1.01 1.07 99211-AT000 220419',
+    ],
+  },
   CAR.KIA_NIRO_EV: {
     (Ecu.fwdRadar, 0x7d0, None): [
       b'\xf1\x00DEev SCC FHCUP      1.00 1.00 99110-Q4510         ',
