@@ -9,5 +9,4 @@ from enum import IntFlag
 
 
 class VolkswagenFlagsSP(IntFlag):
-  CC_ONLY = 1
-  CC_ONLY_NO_RADAR = 2
+  NON_ACC = 1

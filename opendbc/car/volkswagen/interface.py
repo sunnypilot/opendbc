@@ -152,16 +152,21 @@ class CarInterface(CarInterfaceBase):
   def _get_params_sp(stock_cp: structs.CarParams, ret: structs.CarParamsSP, candidate, fingerprint: dict[int, dict[int, int]],
                      car_fw: list[structs.CarParams.CarFw], alpha_long: bool, is_release_sp: bool, docs: bool) -> structs.CarParamsSP:
 
-    if not stock_cp.flags & (VolkswagenFlags.PQ | VolkswagenFlags.MLB | VolkswagenFlags.MEB):
-      # MQB without ACC_06/ACC_07 (ACC ECU) is conventional cruise only; ACC_10 (radar) still carries FCW/AEB
-      acc_bus = CanBus(stock_cp).ext
-      if not (0x122 in fingerprint[acc_bus] or 0x12E in fingerprint[acc_bus]):
-        ret.flags |= VolkswagenFlagsSP.CC_ONLY if 0x117 in fingerprint[acc_bus] else VolkswagenFlagsSP.CC_ONLY_NO_RADAR
-        stock_cp.alphaLongitudinalAvailable = False
-        stock_cp.openpilotLongitudinalControl = False
-        stock_cp.pcmCruise = True
-        stock_cp.safetyConfigs[-1].safetyParam &= ~VolkswagenSafetyFlags.LONG_CONTROL.value
+    CAN = CanBus(stock_cp)
+    # ACC_06, ACC_07 come from the ACC radar; TSK_07 is the engine's set speed on the powertrain bus
+    if candidate == CAR.AUDI_Q3_MK2 and stock_cp.networkLocation == NetworkLocation.gateway and \
+       0x31E in fingerprint[CAN.alt] and 0x117 in fingerprint[CAN.ext] and not any(msg in fingerprint[CAN.ext] for msg in (0x122, 0x12E)):
+      stock_cp.carFingerprint = str(CAR.AUDI_Q3_MK2_NON_ACC)
+      ret.flags |= VolkswagenFlagsSP.NON_ACC.value
 
-    ret.intelligentCruiseButtonManagementAvailable = not (stock_cp.flags & VolkswagenFlags.MEB)
+    non_acc = bool(ret.flags & VolkswagenFlagsSP.NON_ACC)
+    if non_acc:
+      stock_cp.alphaLongitudinalAvailable = False
+      stock_cp.openpilotLongitudinalControl = False
+      stock_cp.pcmCruise = True
+      stock_cp.safetyConfigs[-1].safetyParam &= ~VolkswagenSafetyFlags.LONG_CONTROL.value
+
+    # the non-ACC Q3 ignores the GRA_ACC_01 button messages we send
+    ret.intelligentCruiseButtonManagementAvailable = not (stock_cp.flags & VolkswagenFlags.MEB or non_acc)
 
     return ret

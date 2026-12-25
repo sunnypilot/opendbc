@@ -163,6 +163,16 @@
     ],
     "package": "Adaptive Cruise Control (ACC) & Lane Assist"
   },
+  "Audi Q3 Non-ACC 2023": {
+    "platform": "AUDI_Q3_MK2_NON_ACC",
+    "make": "Audi",
+    "brand": "volkswagen",
+    "model": "Q3 Non-ACC",
+    "year": [
+      "2023"
+    ],
+    "package": "No Adaptive Cruise Control (Non-ACC)"
+  },
   "Audi Q5 2013-17": {
     "platform": "AUDI_Q5_MK1",
     "make": "Audi",
