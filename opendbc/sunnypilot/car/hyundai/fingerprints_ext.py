@@ -215,6 +215,8 @@ FW_VERSIONS_EXT = {
   CAR.HYUNDAI_TUCSON_4TH_GEN: {
     (Ecu.fwdCamera, 0x7c4, None): [
       b'\xf1\x00NX4 FR_CMR AT CAN LHD 1.00 1.00 99211-N9250 14W',
+      b'\xf1\x00NX4 FR_CMR AT CAN LHD 1.00 1.00 99211-N7030 C55',
+      b'\xf1\x00NX4 FR_CMR AT CAN LHD 1.00 1.00 99211-N7035 C5C',
       b'\xf1\x00NX4 FR_CMR AT EUR LHD 1.00 1.00 99211-N7030 C55',
       b'\xf1\x00NX4 FR_CMR AT EUR LHD 1.00 1.00 99211-N7035 C5C',
       b'\xf1\x00NX4 FR_CMR AT GEN LHD 1.00 1.00 99211-N7030 C55',
@@ -228,6 +230,7 @@ FW_VERSIONS_EXT = {
       b'\xf1\x00NX4__               1.00 1.02 99110N7000          ',
       b'\xf1\x00NX4__               1.00 1.02 99110N7100          ',
       b'\xf1\x00NX4__               1.00 1.03 99110N7100          ',
+      b'\xf1\x00NX4__               1.00 1.04 99110N7100          ',
     ],
   },
   CAR.KIA_SELTOS: {
