@@ -396,6 +396,9 @@ routes = [
   CarTestRoute("832a633bd4e730a0/00000114--ced749ff8b", HYUNDAI.HYUNDAI_SONATA_2024, segment=16),  # 2025, ccNC, LFA steering
   CarTestRoute("832a633bd4e730a0/00000117--b6875236d6", HYUNDAI.HYUNDAI_SONATA_2024, segment=10),  # 2025, ccNC, LFA steering, openpilot longitudinal
   CarTestRoute("20f0af20ed379890/00000005--d3298862a0", HYUNDAI.KIA_CARNIVAL_4TH_GEN, segment=3),  # 2026 hybrid, ccNC, LKA steering, stock SCC 0x1AA resume
+  CarTestRoute("f9723880df602bb1/00000001--b6b5015cbc", HYUNDAI.KIA_CARNIVAL_4TH_GEN, segment=8),  # 2025, ccNC, LFA steering
+  CarTestRoute("55f4b0b2a8ba8b0e/00000002--1aed8c8b25", HYUNDAI.KIA_CARNIVAL_4TH_GEN, segment=40),  # 2026, ccNC, LFA steering, openpilot longitudinal
+  CarTestRoute("acd9494bc2ae2ef5/00000006--e61eb069b2", HYUNDAI.HYUNDAI_IONIQ_5, segment=20),  # 2025 Ioniq 5 N, ccNC, LKA steering
   CarTestRoute("cea5d2d878f58ed3/00000338--f08b04f3d4", HYUNDAI.HYUNDAI_TUCSON_4TH_GEN, segment=18),  # 2026, ccNC, LFA steering
   CarTestRoute("cea5d2d878f58ed3/0000033e--b7b976ba96", HYUNDAI.HYUNDAI_TUCSON_4TH_GEN, segment=18),  # 2026, ccNC, LFA steering, openpilot longitudinal
   CarTestRoute("bb89d880ca0a4249/000000f8--ac95d3364a", HYUNDAI.HYUNDAI_TUCSON_4TH_GEN),  # 2025 hybrid, ccNC, LFA steering
@@ -409,5 +412,7 @@ routes = [
   CarTestRoute("415d7fc6ef23a1a0/00000000--a4bc2d5b94", HYUNDAI.KIA_SORENTO_2024, segment=15),  # 2024, ccNC, LKA steering
   CarTestRoute("e2b8af08229071ce/00000247--1642b67095", HYUNDAI.KIA_K5_2025, segment=5),  # 2025, ccNC, LFA steering
   CarTestRoute("e2b8af08229071ce/00000248--40549ac74e", HYUNDAI.KIA_K5_2025, segment=18),  # 2025, ccNC, LFA steering, openpilot longitudinal
+  CarTestRoute("dd919736d2352c19/000001e8--9bbd22eeec", HYUNDAI.KIA_K4_2025, segment=7),  # 2025, ccNC, LFA steering
+  CarTestRoute("d2772640ef89faa3/00000143--adb1e2946a", HYUNDAI.KIA_K4_2025, segment=2),  # 2026, ccNC, LFA steering, openpilot longitudinal
   CarTestRoute("8bae07514ce06ad4/00000008--9f43d90441", CHRYSLER.RAM_HD_5TH_GEN),  # 2024 Ram HD with alt cruise buttons
 ]
