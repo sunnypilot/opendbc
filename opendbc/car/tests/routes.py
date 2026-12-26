@@ -416,4 +416,5 @@ routes = [
   CarTestRoute("dd919736d2352c19/000001e8--9bbd22eeec", HYUNDAI.KIA_K4_2025, segment=7),  # 2025, ccNC, LFA steering
   CarTestRoute("d2772640ef89faa3/00000143--adb1e2946a", HYUNDAI.KIA_K4_2025, segment=2),  # 2026, ccNC, LFA steering, openpilot longitudinal
   CarTestRoute("8bae07514ce06ad4/00000008--9f43d90441", CHRYSLER.RAM_HD_5TH_GEN),  # 2024 Ram HD with alt cruise buttons
+  CarTestRoute("60e2fade9aa0f2f5/00000170--bc24a3afc1", VOLKSWAGEN.AUDI_Q3_MK2_NON_ACC, segment=2),  # 2023, gateway harness, stock cruise engaged
 ]

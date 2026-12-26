@@ -5,6 +5,8 @@ from opendbc.car.volkswagen.carstate import CarState
 from opendbc.car.volkswagen.radar_interface import RadarInterface
 from opendbc.car.volkswagen.values import CanBus, CAR, DBC, NetworkLocation, TransmissionType, VolkswagenFlags, VolkswagenSafetyFlags
 
+from opendbc.sunnypilot.car.volkswagen.values import VolkswagenFlagsSP
+
 class CarInterface(CarInterfaceBase):
   CarState = CarState
   CarController = CarController
@@ -150,6 +152,21 @@ class CarInterface(CarInterfaceBase):
   def _get_params_sp(stock_cp: structs.CarParams, ret: structs.CarParamsSP, candidate, fingerprint: dict[int, dict[int, int]],
                      car_fw: list[structs.CarParams.CarFw], alpha_long: bool, is_release_sp: bool, docs: bool) -> structs.CarParamsSP:
 
-    ret.intelligentCruiseButtonManagementAvailable = not (stock_cp.flags & VolkswagenFlags.MEB)
+    CAN = CanBus(stock_cp)
+    # ACC_06, ACC_07 come from the ACC radar; TSK_07 is the engine's set speed on the powertrain bus
+    if candidate == CAR.AUDI_Q3_MK2 and stock_cp.networkLocation == NetworkLocation.gateway and \
+       0x31E in fingerprint[CAN.alt] and 0x117 in fingerprint[CAN.ext] and not any(msg in fingerprint[CAN.ext] for msg in (0x122, 0x12E)):
+      stock_cp.carFingerprint = str(CAR.AUDI_Q3_MK2_NON_ACC)
+      ret.flags |= VolkswagenFlagsSP.NON_ACC.value
+
+    non_acc = bool(ret.flags & VolkswagenFlagsSP.NON_ACC)
+    if non_acc:
+      stock_cp.alphaLongitudinalAvailable = False
+      stock_cp.openpilotLongitudinalControl = False
+      stock_cp.pcmCruise = True
+      stock_cp.safetyConfigs[-1].safetyParam &= ~VolkswagenSafetyFlags.LONG_CONTROL.value
+
+    # the non-ACC Q3 ignores the GRA_ACC_01 button messages we send
+    ret.intelligentCruiseButtonManagementAvailable = not (stock_cp.flags & VolkswagenFlags.MEB or non_acc)
 
     return ret

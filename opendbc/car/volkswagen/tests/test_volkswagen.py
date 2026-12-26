@@ -7,8 +7,12 @@ from opendbc.car.structs import CarParams
 from opendbc.car.volkswagen.carcontroller import HCAMitigation
 from opendbc.car.volkswagen.values import CAR, CarControllerParams as CCP, WMI, match_fw_to_car_fuzzy
 from opendbc.car.volkswagen.fingerprints import FW_VERSIONS
+from opendbc.sunnypilot.car.volkswagen.values import VolkswagenFlagsSP
 
 Ecu = CarParams.Ecu
+
+# detected from CAN, not from VIN or FW
+NON_ACC_CAR = CAR.with_sp_flags(VolkswagenFlagsSP.NON_ACC)
 
 CHASSIS_CODE_PATTERN = re.compile('[A-Z0-9]{2}')
 # TODO: determine the unknown groups
@@ -39,7 +43,7 @@ class TestVolkswagenPlatformConfigs(unittest.TestCase):
             assert SPARE_PART_FW_PATTERN.match(fw) is not None, f"Bad FW: {fw}"
 
   def test_chassis_codes(self):
-    for platform in CAR:
+    for platform in set(CAR) - NON_ACC_CAR:
       with self.subTest(platform=platform.value):
         assert len(platform.config.wmis) > 0, "WMIs not set"
         assert len(platform.config.chassis_codes) > 0, "Chassis codes not set"
@@ -56,7 +60,7 @@ class TestVolkswagenPlatformConfigs(unittest.TestCase):
   def test_custom_fuzzy_fingerprinting(self):
     all_radar_fw = list({fw for ecus in FW_VERSIONS.values() for fw in ecus[Ecu.fwdRadar, 0x757, None]})
 
-    for platform in CAR:
+    for platform in set(CAR) - NON_ACC_CAR:
       with self.subTest(platform=platform.name):
         for wmi in WMI:
           for chassis_code in platform.config.chassis_codes | {"00"}:
