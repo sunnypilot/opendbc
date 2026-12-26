@@ -406,10 +406,14 @@ routes = [
   CarTestRoute("c36828a00b81bdab/000000e2--04a43142f7", HYUNDAI.HYUNDAI_KONA_2ND_GEN, segment=8),  # 2025, ccNC, LFA steering, openpilot longitudinal
   CarTestRoute("97ca61196eb73e0d/000001cf--44d7ac5bbd", HYUNDAI.HYUNDAI_KONA_2ND_GEN, segment=4),  # 2024 hybrid, ccNC, LFA steering
   CarTestRoute("97ca61196eb73e0d/000001ce--5d54b9e55d", HYUNDAI.HYUNDAI_KONA_2ND_GEN, segment=1),  # 2024 hybrid, ccNC, LFA steering, openpilot longitudinal
+  CarTestRoute("6bb60ccda0ac419f/00000009--8ac9bb9aa6", HYUNDAI.HYUNDAI_KONA_EV_2ND_GEN, segment=3),  # 2026, ccNC, LFA steering
+  CarTestRoute("a05260eacb90d080/0000007d--62ab86c9c2", HYUNDAI.HYUNDAI_KONA_EV_2ND_GEN, segment=1),  # 2027, ccNC, LFA steering, openpilot longitudinal
   CarTestRoute("34b196abd2f01c39/00000123--68511c9256", HYUNDAI.KIA_SORENTO_2024, segment=3),  # 2024, ccNC, LFA steering
   CarTestRoute("34b196abd2f01c39/00000124--5e041abe8a", HYUNDAI.KIA_SORENTO_2024, segment=4),  # 2024, ccNC, LFA steering, openpilot longitudinal
   CarTestRoute("415d7fc6ef23a1a0/00000000--a4bc2d5b94", HYUNDAI.KIA_SORENTO_2024, segment=15),  # 2024, ccNC, LKA steering
   CarTestRoute("e2b8af08229071ce/00000247--1642b67095", HYUNDAI.KIA_K5_2025, segment=5),  # 2025, ccNC, LFA steering
   CarTestRoute("e2b8af08229071ce/00000248--40549ac74e", HYUNDAI.KIA_K5_2025, segment=18),  # 2025, ccNC, LFA steering, openpilot longitudinal
+  CarTestRoute("dd919736d2352c19/000001e8--9bbd22eeec", HYUNDAI.KIA_K4_2025, segment=7),  # 2025, ccNC, LFA steering
+  CarTestRoute("d2772640ef89faa3/00000143--adb1e2946a", HYUNDAI.KIA_K4_2025, segment=2),  # 2026, ccNC, LFA steering, openpilot longitudinal
   CarTestRoute("8bae07514ce06ad4/00000008--9f43d90441", CHRYSLER.RAM_HD_5TH_GEN),  # 2024 Ram HD with alt cruise buttons
 ]
