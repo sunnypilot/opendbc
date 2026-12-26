@@ -177,9 +177,6 @@ class CarInterface(CarInterfaceBase):
     elif candidate == CAR.HONDA_CLARITY:
       pass
 
-    elif candidate == CAR.HONDA_CITY_7G:
-      CarInterfaceBase.configure_torque_tune(candidate, ret.lateralTuning)
-
     else:
       ret.steerActuatorDelay = 0.15
       CarInterfaceBase.configure_torque_tune(candidate, ret.lateralTuning)
