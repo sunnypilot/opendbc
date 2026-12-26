@@ -19,6 +19,8 @@ class CarState(CarStateBase, MadsCarState, SnGCarState):
     self.shifter_values = can_define.dv["Transmission"]["Gear"]
 
     self.angle_rate_calulator = CanSignalRateCalculator(50)
+    # Raw cam ES_DashStatus (Forester 0x163) so we can TX with only LKAS_Button cleared.
+    self.es_dashstatus_raw = b""
 
   def update(self, can_parsers) -> tuple[structs.CarState, structs.CarStateSP]:
     cp = can_parsers[Bus.pt]

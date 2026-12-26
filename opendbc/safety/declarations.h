@@ -358,6 +358,9 @@ typedef struct {
 
   // MADS, see sunnypilot/mads.h
   ButtonState mads_button_press;
+  // Forester pre-global LKAS_Button is a latch. Edge state lives here so safety_a/safety_b stay in sync.
+  bool subaru_pg_lkas_button_valid;
+  bool subaru_pg_lkas_button_last;
   MADSState m_mads_state;
   bool controls_allowed_lateral;
   bool heartbeat_engaged_mads;                 // MADS enabled, passed in heartbeat USB command
