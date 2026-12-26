@@ -2,6 +2,9 @@
 from opendbc.car.structs import CarParams
 from opendbc.car.volkswagen.values import CAR
 
+from opendbc.sunnypilot.car.fingerprints_ext import merge_fw_versions
+from opendbc.sunnypilot.car.volkswagen.fingerprints_ext import FW_VERSIONS_EXT
+
 Ecu = CarParams.Ecu
 
 # TODO: Sharan Mk2 EPS and DQ250 auto trans both require KWP2000 support for fingerprinting
@@ -786,7 +789,6 @@ FW_VERSIONS = {
       b'\xf1\x8704L906057AP\xf1\x891186',
       b'\xf1\x8704L906057N \xf1\x890413',
       b'\xf1\x8705L906023E \xf1\x891352',
-      b'\xf1\x8705L906023KG\xf1\x892671',
       b'\xf1\x8705L906023MR\xf1\x892582',
     ],
     (Ecu.transmission, 0x7e1, None): [
@@ -795,7 +797,6 @@ FW_VERSIONS = {
       b'\xf1\x870BT300046R \xf1\x893102',
       b'\xf1\x870DV300012B \xf1\x893701',
       b'\xf1\x870DV300012B \xf1\x893702',
-      b'\xf1\x870DV300046D \xf1\x893701',
     ],
     (Ecu.srs, 0x715, None): [
       b'\xf1\x872Q0959655AE\xf1\x890506\xf1\x82\x1316170411110411--04041704161611152S1411',
@@ -810,7 +811,6 @@ FW_VERSIONS = {
     ],
     (Ecu.fwdRadar, 0x757, None): [
       b'\xf1\x872Q0907572AA\xf1\x890396',
-      b'\xf1\x872Q0907572AA\xf1\x89X390',
       b'\xf1\x872Q0907572R \xf1\x890372',
     ],
   },
@@ -1391,3 +1391,5 @@ FW_VERSIONS = {
     ],
   },
 }
+
+FW_VERSIONS = merge_fw_versions(FW_VERSIONS, FW_VERSIONS_EXT)
