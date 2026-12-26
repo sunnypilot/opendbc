@@ -225,6 +225,7 @@ FW_VERSIONS_EXT = {
       b'\xf1\x00NX4 FR_CMR AT USA LHD 1.00 1.00 99211-N7035 C5C',
       b'\xf1\x00NX4 FR_CMR AT USA LHD 1.00 1.00 99211-N7060 C5B',
       b'\xf1\x00NX4 FR_CMR AT USA LHD 1.00 1.01 99211-N7050 C5A',
+      b'\xf1\x00NX4 FR_CMR AT USA LHD 1.00 1.01 99211-N9200 14E',
     ],
     (Ecu.fwdRadar, 0x7d0, None): [
       b'\xf1\x00NX4__               1.00 1.02 99110N7000          ',
@@ -258,6 +259,13 @@ FW_VERSIONS_EXT = {
   CAR.HYUNDAI_KONA_EV: {
     (Ecu.fwdCamera, 0x7c4, None): [
       b'\xf1\x00OE2 LKAS AT EUR RHD 1.00 1.00 95740-K4200 200',
+    ],
+  },
+  CAR.HYUNDAI_KONA_EV_2ND_GEN: {
+    (Ecu.fwdCamera, 0x7c4, None): [
+      b'\xf1\x00SX2EMFC  AT EUR RHD 1.00 1.01 99211-BF101 250117',
+      b'\xf1\x00SX2EMFC  AT EUR RHD 1.00 1.02 99211-BF200 260114',
+      b'\xf1\x00SX2EMFC  AT USA LHD 1.00 1.02 99211-BF000 230823',
     ],
   },
 }
