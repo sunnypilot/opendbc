@@ -42,6 +42,7 @@
 #define SAFETY_CHRYSLER_CUSW 30U
 #define SAFETY_PSA 31U
 #define SAFETY_BYD 35U
+#define SAFETY_VOLVO 36U
 #define SAFETY_MG 38U
 #endif
 
@@ -234,6 +235,7 @@ typedef bool (*fwd_hook)(int bus_num, int addr);      // returns true if the mes
 typedef struct {
   safety_hook_init init;
   rx_hook rx;
+  rx_hook rx_all;  // every received frame, before the rx checks (optional)
   tx_hook tx;
   fwd_hook fwd;
   get_checksum_t get_checksum;
@@ -281,6 +283,15 @@ typedef struct {
   int steer_power_last;
   struct sample_t meas;          // last 6 steer curvatures
 } CurvatureSteeringState;
+
+// Volvo: the camera's last FSM3/FSM4 frames, which may go back unchanged beyond OP's limits
+#define VOLVO_CAM_FRAMES 4U
+typedef struct {
+  uint8_t data[VOLVO_CAM_FRAMES][8];
+  uint32_t ts[VOLVO_CAM_FRAMES];
+  bool valid[VOLVO_CAM_FRAMES];
+  uint8_t index;
+} VolvoCamFrames;
 
 typedef struct {
   // This can be set by the safety hooks
@@ -362,6 +373,12 @@ typedef struct {
   bool controls_allowed_lateral;
   bool heartbeat_engaged_mads;                 // MADS enabled, passed in heartbeat USB command
   uint32_t heartbeat_engaged_mads_mismatches;  // count of mismatches between heartbeat_engaged_mads and controls_allowed_lateral
+
+  VolvoCamFrames volvo_cam_fsm3;
+  VolvoCamFrames volvo_cam_fsm4;
+  int volvo_op_owns_ecm_fresh;  // ECM frames left with OP owning the ECM (the camera shown ACC standby)
+  bool volvo_lka_state_prev;
+  bool volvo_lka_state_seen;
 } SafetyState;
 
 typedef struct {
@@ -461,5 +478,6 @@ extern const safety_hooks volkswagen_pq_hooks;
 extern const safety_hooks psa_hooks;
 extern const safety_hooks byd_hooks;
 extern const safety_hooks mg_hooks;
+extern const safety_hooks volvo_hooks;
 
 #endif  // SAFETY_DECLARATIONS_H
