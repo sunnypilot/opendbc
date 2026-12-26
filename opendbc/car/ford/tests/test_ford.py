@@ -2,8 +2,8 @@ import random
 import unittest
 
 from opendbc.car.structs import CarParams
-from opendbc.car.fw_versions import build_fw_dict
-from opendbc.car.ford.values import CAR, FW_QUERY_CONFIG, FW_PATTERN, get_platform_codes, match_fw_to_car_fuzzy
+from opendbc.car.fw_versions import build_fw_dict, match_fw_to_car
+from opendbc.car.ford.values import CAR, FUZZY_EXCLUDED_PLATFORMS, FW_QUERY_CONFIG, FW_PATTERN, get_platform_codes, match_fw_to_car_fuzzy
 from opendbc.car.ford.fingerprints import FW_VERSIONS
 from opendbc.testing import fuzzy_test, parameterized
 
@@ -92,7 +92,22 @@ class TestFordFW(unittest.TestCase):
 
         CP = CarParams(carFw=car_fw)
         matches = match_fw_to_car_fuzzy(build_fw_dict(CP.carFw), CP.carVin, FW_VERSIONS)
-        assert matches == {platform}
+        assert matches == {platform} - FUZZY_EXCLUDED_PLATFORMS
+
+  def test_expedition_navigator_overlap(self):
+    # Expedition can share the 2023 Navigator ABS and the 2022 Navigator camera.
+    versions = {
+      Ecu.eps: b"NL14-14D003-AE",
+      Ecu.abs: b"PL14-2D053-AB",
+      Ecu.fwdRadar: b"ML3T-14D049-AL",
+      Ecu.fwdCamera: b"ML3T-14H102-ABT",
+    }
+    car_fw = [CarParams.CarFw(brand="ford", ecu=ecu, address=ECU_ADDRESSES[ecu], fwVersion=version.ljust(24, b"\x00"))
+              for ecu, version in versions.items()]
+    for exact, fuzzy in ((True, False), (False, True)):
+      with self.subTest(exact=exact, fuzzy=fuzzy):
+        _, matches = match_fw_to_car(car_fw, "", allow_exact=exact, allow_fuzzy=fuzzy, log=False)
+        assert matches.isdisjoint({CAR.LINCOLN_NAVIGATOR_MK4, CAR.LINCOLN_NAVIGATOR_MK4_2022})
 
   def test_match_fw_fuzzy(self):
     offline_fw = {
