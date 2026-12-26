@@ -153,6 +153,7 @@ def create_acc_commands(packer, enabled, accel, upper_jerk, idx, lead_data: Lead
     scc12_values = {
       "ACCMode": 2 if enabled and long_override else 1 if enabled else 0,
       "StopReq": 1 if tuning.stopping else 0,
+      "CF_VSM_DecCmdAct": 1 if tuning.dec_cmd_act else 0,
       "aReqRaw": tuning.desired_accel,
       "aReqValue": tuning.actual_accel,  # stock ramps up and down respecting jerk limit until it reaches aReqRaw
       "CR_VSM_Alive": idx % 0xF,
@@ -207,8 +208,9 @@ def create_acc_commands(packer, enabled, accel, upper_jerk, idx, lead_data: Lead
 
   commands.append(packer.make_can_msg("SCC12", 0, scc12_values))
 
-  scc14_values = get_scc14_values()
-  commands.append(packer.make_can_msg("SCC14", 0, scc14_values))
+  if tuning.send_scc14:
+    scc14_values = get_scc14_values()
+    commands.append(packer.make_can_msg("SCC14", 0, scc14_values))
 
   # Only send FCA11 on cars where it exists on the bus
   # On Camera SCC cars, FCA11 is not disabled, so we forward stock FCA11 back to the car forward hooks
