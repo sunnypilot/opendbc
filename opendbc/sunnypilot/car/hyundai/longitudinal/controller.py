@@ -180,8 +180,8 @@ class LongitudinalController:
 
     # Skip custom processing if tuning is disabled or radar unavailable
     if not self.enabled:
-      self.desired_accel = self.accel_cmd
-      self.actual_accel = self.accel_cmd
+      self.desired_accel = float(np.clip(self.accel_cmd, CarControllerParams.ACCEL_MIN, CarControllerParams.ACCEL_MAX))
+      self.actual_accel = self.desired_accel
       return
 
     # Reset acceleration when control is inactive
@@ -252,7 +252,7 @@ class LongitudinalController:
 
     actuators = CC.actuators
     long_control_state = actuators.longControlState
-    self.accel_cmd = float(np.clip(actuators.accel, CarControllerParams.ACCEL_MIN, CarControllerParams.ACCEL_MAX))
+    self.accel_cmd = CC.actuators.accel
 
     self.get_stopping_state(actuators)
     self.calculate_jerk(CC, CS, long_control_state)
