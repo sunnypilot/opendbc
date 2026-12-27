@@ -25,13 +25,22 @@ class RadarInterface(RadarInterfaceBase, RadarInterfaceExt):
   def __init__(self, CP, CP_SP):
     RadarInterfaceBase.__init__(self, CP, CP_SP)
     RadarInterfaceExt.__init__(self, CP, CP_SP)
-    self.rcp = None if CP.radarUnavailable else get_radar_can_parser(CP)
+    # the keep-alive's tracks are their own parser (initialize_radar_ext), whatever radar the DBC names
+    self.rcp = None if CP.radarUnavailable or self.use_keepalive_tracks else get_radar_can_parser(CP)
     self.trigger_msg = RADAR_START_ADDR + RADAR_MSG_COUNT - 1
 
     if self.rcp is None:
       self.initialize_radar_ext(self.trigger_msg)
 
+  def update(self, can_strings):
+    ret = super().update(can_strings)
+    if self.use_keepalive_tracks:
+      return self.keepalive_tracks_when_silent(ret, can_strings)
+    return ret
+
   def _update(self, rcp, updated_messages):
+    if self.use_keepalive_tracks:
+      return self.update_keepalive_tracks(rcp)  # it reads can_valid itself, once: each read of an invalid one counts
     ret = structs.RadarData()
     if not rcp.can_valid:
       ret.errors.canError = True

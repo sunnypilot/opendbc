@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from opendbc.car import structs, DT_CTRL
 from opendbc.car.hyundai.values import CarControllerParams
 from opendbc.sunnypilot.car.hyundai.longitudinal.helpers import get_car_config, jerk_limited_integrator
+from opendbc.sunnypilot.car.hyundai.radar_keepalive import radar_keepalive_tracks_enabled
 from opendbc.sunnypilot.car.hyundai.values import HyundaiFlagsSP
 
 LongCtrlState = structs.CarControl.Actuators.LongControlState
@@ -51,6 +52,12 @@ class LongitudinalController:
     self.comfort_band_upper = 0.0
     self.comfort_band_lower = 0.0
     self.stopping = False
+
+  @property
+  def radar_unavailable(self) -> bool:
+    # the radar keep-alive's tracks (HyundaiRadarKeepAliveTracks) make radarUnavailable False for radard; the
+    # commands to the car stay tuned as without a radar, as they were before the tracks were read
+    return bool(self.CP.radarUnavailable or radar_keepalive_tracks_enabled(self.CP_SP))
 
   @property
   def enabled(self) -> bool:
@@ -161,7 +168,7 @@ class LongitudinalController:
       desired_jerk_lower = min(max(-j_ego_lower, MIN_JERK), lower_speed_factor)
 
       self.jerk_upper = desired_jerk_upper
-      self.jerk_lower = desired_jerk_lower if not self.CP.radarUnavailable else 5.0
+      self.jerk_lower = desired_jerk_lower if not self.radar_unavailable else 5.0
     else:
       self.jerk_upper = upper_speed_factor
       self.jerk_lower = lower_speed_factor
@@ -198,7 +205,7 @@ class LongitudinalController:
       self.desired_accel = float(np.clip(self.accel_cmd, CarControllerParams.ACCEL_MIN, CarControllerParams.ACCEL_MAX))
 
     # Apply jerk-limited integration to get smooth acceleration
-    if not self.CP.radarUnavailable:
+    if not self.radar_unavailable:
       self.actual_accel = jerk_limited_integrator(self.desired_accel, self.accel_last, self.jerk_upper, self.jerk_lower)
     else:
       self.actual_accel = self.desired_accel
