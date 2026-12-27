@@ -172,7 +172,8 @@ class CarInterface(CarInterfaceBase):
     CAN = CanBus(None, fingerprint, lka_steering)
 
     if candidate in ANGLE_STEERING_MODEL_BY_CAR or \
-       (stock_cp.flags & HyundaiFlags.CANFD and any(LFA_ALT_MSG in fingerprint[b] for b in (CAN.ECAN, CAN.ACAN, CAN.CAM))):
+       (stock_cp.flags & HyundaiFlags.CANFD and candidate != CAR.HYUNDAI_TUCSON_4TH_GEN and  # its cameras send an empty 0xCB
+        any(LFA_ALT_MSG in fingerprint[b] for b in (CAN.ECAN, CAN.ACAN, CAN.CAM))):
       ret.flags |= HyundaiFlagsSP.CANFD_ANGLE_STEERING.value
 
     if ret.flags & HyundaiFlagsSP.CANFD_ANGLE_STEERING:
