@@ -10,6 +10,7 @@ import numpy as np
 from dataclasses import dataclass, field
 
 from opendbc.car import structs
+from opendbc.car.hyundai.values import CarControllerParams
 from opendbc.sunnypilot.car.hyundai.longitudinal.controller import LongitudinalController
 from opendbc.sunnypilot.car.hyundai.values import HyundaiFlagsSP
 
@@ -156,6 +157,20 @@ class TestLongitudinalTuningController(unittest.TestCase):
       expected = float(np.interp(accel, stock_accels_list, stock_comfort_band_vals))
       self.assertEqual(actual, expected)
       self.assertEqual(self.controller.comfort_band_lower, 0.0)
+
+  def test_accel_limits(self):
+    for flags in (0, HyundaiFlagsSP.LONG_TUNING_DYNAMIC, HyundaiFlagsSP.LONG_TUNING_PREDICTIVE):
+      self.CP_SP.flags = flags
+      for accel, limit in ((4.0, CarControllerParams.ACCEL_MAX), (-4.0, CarControllerParams.ACCEL_MIN)):
+        with self.subTest(flags=flags, accel=accel):
+          controller = LongitudinalController(self.CP, self.CP_SP)
+          self.CC.actuators.accel = accel
+          self.CC.actuators.longControlState = LongCtrlState.pid
+          for _ in range(500):
+            controller.update_longitudinal(self.CC, self.CS)
+            self.assertLessEqual(controller.tuning.actual_accel, CarControllerParams.ACCEL_MAX)
+            self.assertGreaterEqual(controller.tuning.actual_accel, CarControllerParams.ACCEL_MIN)
+          self.assertAlmostEqual(controller.tuning.actual_accel, limit, places=2)
 
   def test_update(self):
     self.CC.actuators.accel = 2.0

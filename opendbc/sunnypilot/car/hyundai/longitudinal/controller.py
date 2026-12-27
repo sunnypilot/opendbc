@@ -252,7 +252,7 @@ class LongitudinalController:
 
     actuators = CC.actuators
     long_control_state = actuators.longControlState
-    self.accel_cmd = CC.actuators.accel
+    self.accel_cmd = float(np.clip(actuators.accel, CarControllerParams.ACCEL_MIN, CarControllerParams.ACCEL_MAX))
 
     self.get_stopping_state(actuators)
     self.calculate_jerk(CC, CS, long_control_state)
