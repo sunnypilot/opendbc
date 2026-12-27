@@ -15,6 +15,7 @@ from opendbc.sunnypilot.car.hyundai.ccnc import CcncCarController
 from opendbc.sunnypilot.car.hyundai.escc import EsccCarController
 from opendbc.sunnypilot.car.hyundai.icbm import IntelligentCruiseButtonManagementInterface
 from opendbc.sunnypilot.car.hyundai.lfa_alt import LFA_ALT_ANGLE_LIMITS, create_lfa_alt
+from opendbc.sunnypilot.car.lateral_ext import angle_limit_violation
 from opendbc.sunnypilot.car.hyundai.longitudinal.controller import LongitudinalController
 from opendbc.sunnypilot.car.hyundai.lead_data_ext import LeadDataCarController
 from opendbc.sunnypilot.car.hyundai.mads import MadsCarController
@@ -168,7 +169,7 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
       apply_steer_req = CC.latActive and apply_torque != 0
 
       # Failsafe if we detected we'd violate safety
-      if apply_angle is None:
+      if angle_limit_violation(self.apply_angle_last, v_ego_raw, CC.latActive, self.params, self.VM):
         apply_torque = 0
         apply_angle = CS.out.steeringAngleDeg
         apply_steer_req = False

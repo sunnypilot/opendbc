@@ -137,7 +137,6 @@ class TestHyundaiCanfdTorqueSteering(TestHyundaiCanfdBase, common.DriverTorqueSt
   def setUpClass(cls):
     super().setUpClass()
     if cls.__name__ == "TestHyundaiCanfdTorqueSteering":
-      cls.packer = None
       raise unittest.SkipTest
 
 
@@ -168,9 +167,6 @@ class TestHyundaiCanfdAngleSteering(TestHyundaiCanfdBase, common.AngleSteeringSa
 
   # Hyundai uses get_max_angle_delta and get_max_angle for real lateral accel and jerk limits
   # TODO: integrate this into AngleSteeringSafetyTest
-  ANGLE_RATE_BP = None
-  ANGLE_RATE_UP = None
-  ANGLE_RATE_DOWN = None
 
   # Real time limits
   LATERAL_FREQUENCY = 100  # Hz
@@ -205,7 +201,6 @@ class TestHyundaiCanfdAngleSteering(TestHyundaiCanfdBase, common.AngleSteeringSa
   def setUpClass(cls):
     super().setUpClass()
     if cls.__name__ == "TestHyundaiCanfdAngleSteering":
-      cls.packer = None
       raise unittest.SkipTest
 
   def setUp(self):
@@ -589,7 +584,7 @@ class TestHyundaiCanfdLKASteeringAltAngle(TestHyundaiCanfdAngleSteering):
     pass
 
 
-CAMERA_SCC_COMBOS = [c for c in ALL_GAS_EV_HYBRID_COMBOS if c["EXTRA_SAFETY_PARAM"] & HyundaiSafetyFlags.CAMERA_SCC]
+CAMERA_SCC_COMBOS = [c for c in ALL_GAS_EV_HYBRID_COMBOS if c["SCC_BUS"] == 2]
 
 
 class HyundaiCanfdLFAAltAngleBase(TestHyundaiCanfdLKASteeringAltAngle):
@@ -645,7 +640,6 @@ class TestHyundaiCanfdLFAAltAngle(HyundaiCanfdLFAAltAngleBase):
   def setUpClass(cls):
     super().setUpClass()
     if cls.__name__ == "TestHyundaiCanfdLFAAltAngle":
-      cls.packer = None
       raise unittest.SkipTest
 
 
@@ -662,7 +656,6 @@ class TestHyundaiCanfdLFAAltAngleLong(hyundai_common.HyundaiLongitudinalBase, Hy
   def setUpClass(cls):
     super().setUpClass()
     if cls.__name__ == "TestHyundaiCanfdLFAAltAngleLong":
-      cls.packer = None
       raise unittest.SkipTest
 
   @property

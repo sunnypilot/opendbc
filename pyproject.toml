@@ -101,6 +101,9 @@ flake8-implicit-str-concat.allow-multiline=false
 # examples are scripts that import their siblings
 extra-paths = ["examples"]
 
+[tool.ty.src]
+exclude = ["**/*.ipynb"]
+
 [tool.ty.analysis]
 # compiled extension without type information
 replace-imports-with-any = ["capnp", "capnp.**"]
