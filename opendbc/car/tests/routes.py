@@ -395,6 +395,7 @@ routes = [
   CarTestRoute("832a633bd4e730a0/00000114--ced749ff8b", HYUNDAI.HYUNDAI_SONATA_2024, segment=16),  # 2025, ccNC, LFA steering
   CarTestRoute("832a633bd4e730a0/00000117--b6875236d6", HYUNDAI.HYUNDAI_SONATA_2024, segment=10),  # 2025, ccNC, LFA steering, openpilot longitudinal
   CarTestRoute("20f0af20ed379890/00000005--d3298862a0", HYUNDAI.KIA_CARNIVAL_4TH_GEN, segment=3),  # 2026 hybrid, ccNC, LKA steering, stock SCC 0x1AA resume
+  CarTestRoute("2ac7ae3b5eca1976/000000ce--4dc9f7dfa1", HYUNDAI.KIA_CARNIVAL_4TH_GEN, segment=1),  # 2025 diesel, AUS RHD, ccNC, LKA steering
   CarTestRoute("f9723880df602bb1/00000001--b6b5015cbc", HYUNDAI.KIA_CARNIVAL_4TH_GEN, segment=8),  # 2025, ccNC, LFA steering
   CarTestRoute("55f4b0b2a8ba8b0e/00000002--1aed8c8b25", HYUNDAI.KIA_CARNIVAL_4TH_GEN, segment=40),  # 2026, ccNC, LFA steering, openpilot longitudinal
   CarTestRoute("acd9494bc2ae2ef5/00000006--e61eb069b2", HYUNDAI.HYUNDAI_IONIQ_5, segment=20),  # 2025 Ioniq 5 N, ccNC, LKA steering
