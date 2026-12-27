@@ -226,6 +226,22 @@ class CarInterface(CarInterfaceBase):
     if ret.flags & HyundaiFlagsSP.CCNC and not lka_steering:
       ret.safetyParam |= HyundaiSafetyFlagsSP.CCNC
 
+    # angle steering cars are radar SCC for now, 0xCB says nothing about where SCC comes from
+    if ret.flags & HyundaiFlagsSP.CCNC and not lka_steering and not ret.flags & HyundaiFlagsSP.CANFD_ANGLE_STEERING:
+      # the front radar of ccNC cars without HDA II is on a private bus with the camera, which sends SCC
+      if stock_cp.flags & HyundaiFlags.CANFD_RADAR_SCC:
+        stock_cp.flags = (stock_cp.flags & ~HyundaiFlags.CANFD_RADAR_SCC.value) | HyundaiFlags.CANFD_CAMERA_SCC.value
+        stock_cp.safetyConfigs[-1].safetyParam |= HyundaiSafetyFlags.CAMERA_SCC.value
+        stock_cp.radarUnavailable = False
+
+      # camera SCC disables no ECU under long, so CANFD_NO_RADAR_DISABLE does not apply
+      if stock_cp.flags & HyundaiFlags.CANFD_NO_RADAR_DISABLE:
+        stock_cp.alphaLongitudinalAvailable = True
+        if alpha_long:
+          stock_cp.openpilotLongitudinalControl = True
+          stock_cp.pcmCruise = False
+          stock_cp.safetyConfigs[-1].safetyParam |= HyundaiSafetyFlags.LONG.value
+
     if lfa_alt_steering(stock_cp, ret, fingerprint, CAN.CAM):
       ret.flags |= HyundaiFlagsSP.CANFD_LFA_ALT_STEER.value
       ret.safetyParam |= HyundaiSafetyFlagsSP.CANFD_LFA_ALT_STEER
