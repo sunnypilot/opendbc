@@ -14,6 +14,7 @@ from opendbc.sunnypilot.car.hyundai.icbm import IntelligentCruiseButtonManagemen
 from opendbc.sunnypilot.car.hyundai.longitudinal.controller import LongitudinalController
 from opendbc.sunnypilot.car.hyundai.lead_data_ext import LeadDataCarController
 from opendbc.sunnypilot.car.hyundai.mads import MadsCarController
+from opendbc.sunnypilot.car.hyundai.radar_keepalive import adrv_0x51_values, radar_keepalive_enabled
 
 VisualAlert = structs.CarControl.HUDControl.VisualAlert
 LongCtrlState = structs.CarControl.Actuators.LongControlState
@@ -222,7 +223,11 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
 
     if self.CP.openpilotLongitudinalControl:
       if lka_steering:
-        can_sends.extend(hyundaicanfd.create_adrv_messages(self.packer, self.CAN, self.frame))
+        adrv_0x51 = None
+        if radar_keepalive_enabled(self.CP_SP):
+          adrv_0x51 = adrv_0x51_values(CS.out.vEgo, CS.out.steeringAngleDeg, CS.adrv_yaw_rate, CS.adrv_radius_yaw_rate,
+                                       CS.out.standstill, CS.out.gearShifter)
+        can_sends.extend(hyundaicanfd.create_adrv_messages(self.packer, self.CAN, self.frame, adrv_0x51))
       elif not self.ccnc_lfa_steering:
         can_sends.extend(hyundaicanfd.create_fca_warning_light(self.packer, self.CAN, self.frame))
       if self.frame % 2 == 0:

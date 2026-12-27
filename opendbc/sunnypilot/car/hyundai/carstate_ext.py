@@ -11,6 +11,7 @@ from enum import StrEnum
 from opendbc.car import Bus, structs
 from opendbc.can.parser import CANParser
 from opendbc.car.hyundai.values import HyundaiFlags, CAR
+from opendbc.sunnypilot.car.hyundai.radar_keepalive import ImuYawRate, radar_keepalive_enabled
 from opendbc.sunnypilot.car.hyundai.values import HyundaiFlagsSP
 
 
@@ -26,6 +27,10 @@ class CarStateExt:
     self.msg_162 = {}
     self.mdps = {}
     self.cruise_buttons_msg = {}
+
+    self.imu_yaw = ImuYawRate()
+    self.adrv_yaw_rate = 0.0  # deg/s, for ADRV_0x51 (radar_keepalive)
+    self.adrv_radius_yaw_rate = 0.0  # deg/s, low-passed, for ADRV_0x51's turn radius
 
   def update_speed_limit(self, cp, cp_cam) -> float:
     speed_limit = 0
@@ -103,5 +108,10 @@ class CarStateExt:
 
     if self.CP.flags & HyundaiFlags.CANFD_ALT_BUTTONS and self.CP.flags & HyundaiFlags.CANFD_LKA_STEER_MSG:
       self.cruise_buttons_msg = copy.copy(cp.vl[self.cruise_btns_msg_canfd])
+
+    if radar_keepalive_enabled(self.CP_SP):
+      reverse = ret.gearShifter == structs.CarState.GearShifter.reverse
+      self.adrv_yaw_rate = self.imu_yaw.update(cp, self.CP, ret.vEgo, ret.steeringAngleDeg, reverse)
+      self.adrv_radius_yaw_rate = self.imu_yaw.filtered.x
 
     ret_sp.speedLimit = self.update_speed_limit(cp, cp_cam) * speed_factor
