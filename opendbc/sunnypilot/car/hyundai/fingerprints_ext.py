@@ -257,6 +257,14 @@ FW_VERSIONS_EXT = {
       b'\xf1\x00DEE MFC  AT KOR LHD 1.00 1.00 99211-DB100 211206',
     ],
   },
+  CAR.KIA_NIRO_EV_2ND_GEN: {
+    (Ecu.fwdCamera, 0x7c4, None): [
+      b'\xf1\x00SG2EMFC  AT USA LHD 1.00 1.01 99211-AT201 241223',
+    ],
+    (Ecu.fwdRadar, 0x7d0, None): [
+      b'\xf1\x00SG__ RDR -----      1.00 1.00 99110-AT300         ',
+    ],
+  },
   CAR.HYUNDAI_KONA_EV: {
     (Ecu.fwdCamera, 0x7c4, None): [
       b'\xf1\x00OE2 LKAS AT EUR RHD 1.00 1.00 95740-K4200 200',
