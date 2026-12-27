@@ -5,11 +5,11 @@ This file is part of sunnypilot and is licensed under the MIT License.
 See the LICENSE.md file in the root directory for more details.
 """
 
+from dataclasses import dataclass
+
 from opendbc.car import structs
 from opendbc.car.can_definitions import CanData
-
-LEFT_SIDE = 0x41
-RIGHT_SIDE = 0x42
+from opendbc.car.toyota.values import CAR
 
 # BLINDSPOTD1/D2 are zone codes: 0 when idle, ~46-53 for a detection; lower values are noise.
 BLINDSPOT_NOISE_FLOOR = 35
@@ -23,6 +23,29 @@ BSM_DEBUG_ENABLE_SPEED = 3.1  # m/s, ~7 mph
 E_BSM_RATE = 20  # frames between polls
 
 
+@dataclass(frozen=True)
+class BsmConfig:
+  # Diagnostic sub-address of the left/right blind spot module.
+  left_side: int = 0x41
+  right_side: int = 0x42
+  # Whether BLINDSPOTD2 counts as a detection zone code.
+  use_d2: bool = True
+
+
+# Original sunnypilot behavior; platforms not listed below are unchanged.
+DEFAULT_BSM_CONFIG = BsmConfig(left_side=0x41, right_side=0x42, use_d2=True)
+
+PLATFORM_BSM_CONFIGS: dict[str, BsmConfig] = {
+  # 2018-20 Camry / Camry Hybrid: 0x42 is the LEFT module, 0x41 is the RIGHT module.
+  # D2 idles at ~145 (right) / ~240 (left), so it can't be used; D1 is 0-1 idle, 48-49 detected.
+  str(CAR.TOYOTA_CAMRY): BsmConfig(left_side=0x42, right_side=0x41, use_d2=False),
+}
+
+
+def get_bsm_config(platform) -> BsmConfig:
+  return PLATFORM_BSM_CONFIGS.get(str(platform), DEFAULT_BSM_CONFIG)
+
+
 def create_set_bsm_debug_mode(side: int, enabled: bool) -> CanData:
   dat = b"\x02\x10\x60\x00\x00\x00\x00" if enabled else b"\x02\x10\x01\x00\x00\x00\x00"
   return CanData(0x750, bytes([side]) + dat, 0)
@@ -33,8 +56,9 @@ def create_bsm_polling_status(side: int) -> CanData:
 
 
 class EnhancedBsmCarState:
-  def __init__(self):
-    self._hold = {LEFT_SIDE: 0, RIGHT_SIDE: 0}
+  def __init__(self, platform=None):
+    self._cfg = get_bsm_config(platform)
+    self._hold = {self._cfg.left_side: 0, self._cfg.right_side: 0}
 
   def update(self, cp) -> tuple[bool, bool]:
     for side in self._hold:
@@ -42,10 +66,11 @@ class EnhancedBsmCarState:
 
     debug = cp.vl_all["DEBUG"]
     for side, sid, d1, d2 in zip(debug["BLINDSPOTSIDE"], debug["SERVICE_ID"], debug["BLINDSPOTD1"], debug["BLINDSPOTD2"], strict=True):
-      if side in self._hold and sid == POLL_RESPONSE_SID and (d1 > BLINDSPOT_NOISE_FLOOR or d2 > BLINDSPOT_NOISE_FLOOR):
+      detected = d1 > BLINDSPOT_NOISE_FLOOR or (self._cfg.use_d2 and d2 > BLINDSPOT_NOISE_FLOOR)
+      if side in self._hold and sid == POLL_RESPONSE_SID and detected:
         self._hold[side] = BLINDSPOT_HOLD_FRAMES
 
-    return self._hold[LEFT_SIDE] > 0, self._hold[RIGHT_SIDE] > 0
+    return self._hold[self._cfg.left_side] > 0, self._hold[self._cfg.right_side] > 0
 
 
 class _BsmSideController:
@@ -77,9 +102,10 @@ class _BsmSideController:
 
 
 class EnhancedBsmCarController:
-  def __init__(self):
-    self._left = _BsmSideController(LEFT_SIDE)
-    self._right = _BsmSideController(RIGHT_SIDE)
+  def __init__(self, platform=None):
+    cfg = get_bsm_config(platform)
+    self._left = _BsmSideController(cfg.left_side)
+    self._right = _BsmSideController(cfg.right_side)
 
   def update(self, CS: structs.CarState, frame: int) -> list[CanData]:
     if frame <= 200:

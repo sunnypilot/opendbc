@@ -30,7 +30,7 @@ class CarStateExt:
     self.CP = CP
     self.CP_SP = CP_SP
 
-    self.enhanced_bsm = EnhancedBsmCarState()
+    self.enhanced_bsm = EnhancedBsmCarState(CP.carFingerprint)
 
     self.acc_type = 1
     self.zss_compute = False
