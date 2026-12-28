@@ -102,6 +102,22 @@ def create_lkas11(packer, frame, CP, apply_torque, steer_req,
   return packer.make_can_msg("LKAS11", 0, values)
 
 
+def create_camera_mdps12(packer, frame, mdps12):
+  """
+    MDPS12 for the camera, with the steering activity we caused removed. Everything else, including
+    CF_Mdps_FailStat and CF_Mdps_ToiFlt, is passed through so real MDPS faults still reach the camera.
+  """
+  values = dict(mdps12)
+  values["CF_Mdps_ToiActive"] = 0
+  values["CF_Mdps_ToiUnavail"] = 1
+  values["CF_Mdps_MsgCount2"] = frame % 0x100
+  values["CF_Mdps_Chksum2"] = 0
+
+  dat = packer.make_can_msg("MDPS12", 2, values)[1]
+  values["CF_Mdps_Chksum2"] = sum(dat) % 256
+  return packer.make_can_msg("MDPS12", 2, values)
+
+
 def create_clu11(packer, frame, clu11, button, CP):
   values = {s: clu11[s] for s in [
     "CF_Clu_CruiseSwState",

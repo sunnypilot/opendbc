@@ -338,6 +338,7 @@ typedef struct {
   bool hyundai_acc_main_on_prev;
   bool hyundai_acc_main_on_tx;
   uint32_t hyundai_acc_main_on_mismatches;
+  uint8_t hyundai_mdps12_since_tx;  // stock MDPS12 messages since our last MDPS12 to the camera
 
   bool tesla_stock_aeb;
   // Only rising edges while controls are not allowed are considered for these systems:
@@ -425,6 +426,7 @@ typedef struct {
   bool hyundai_has_lda_button;
   bool hyundai_non_scc;
   bool hyundai_ccnc;
+  bool hyundai_camera_mdps12;
 
   bool subaru_stop_and_go;
 

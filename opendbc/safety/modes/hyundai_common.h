@@ -5,6 +5,8 @@
 
 static const uint8_t HYUNDAI_PREV_BUTTON_SAMPLES = 8;  // roughly 160 ms
 
+static const uint8_t HYUNDAI_MDPS12_FWD_SAMPLES = 20;  // roughly 200 ms
+
 static const uint32_t HYUNDAI_STANDSTILL_THRSLD = 12;  // 0.375 kph
 
 #define HYUNDAI_BTN_RESUME 1U
@@ -17,6 +19,7 @@ enum {
   HYUNDAI_PARAM_SP_HAS_LDA_BUTTON = 4,
   HYUNDAI_PARAM_SP_NON_SCC = 8,
   HYUNDAI_PARAM_SP_CCNC = 16,
+  HYUNDAI_PARAM_SP_CAMERA_MDPS12 = 32,
 };
 
 static void hyundai_common_init(uint16_t param) {
@@ -41,6 +44,7 @@ static void hyundai_common_init(uint16_t param) {
   safety_setup.hyundai_has_lda_button = GET_FLAG(safety_setup.current_safety_param_sp, HYUNDAI_PARAM_SP_HAS_LDA_BUTTON);
   safety_setup.hyundai_non_scc = GET_FLAG(safety_setup.current_safety_param_sp, HYUNDAI_PARAM_SP_NON_SCC);
   safety_setup.hyundai_ccnc = GET_FLAG(safety_setup.current_safety_param_sp, HYUNDAI_PARAM_SP_CCNC);
+  safety_setup.hyundai_camera_mdps12 = GET_FLAG(safety_setup.current_safety_param_sp, HYUNDAI_PARAM_SP_CAMERA_MDPS12);
 
   safety.hyundai_last_button_interaction = HYUNDAI_PREV_BUTTON_SAMPLES;
 
@@ -48,6 +52,7 @@ static void hyundai_common_init(uint16_t param) {
   safety.hyundai_acc_main_on_prev = false;
   safety.hyundai_acc_main_on_tx = false;
   safety.hyundai_acc_main_on_mismatches = 0U;
+  safety.hyundai_mdps12_since_tx = HYUNDAI_MDPS12_FWD_SAMPLES;
 
 #ifdef ALLOW_DEBUG
   const uint16_t HYUNDAI_PARAM_LONGITUDINAL = 4;
