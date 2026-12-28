@@ -343,7 +343,7 @@ class CarController(CarControllerBase, GasInterceptorCarController):
       self.model_accel_hist.clear()  # drop stale pre-override model history
       pcm_accel_cmd = float(np.clip(req, self.params.ACCEL_MIN, self.params.ACCEL_MAX))  # m/s^2, passthrough clipped req while inactive
       if hold_active:
-        pcm_accel_cmd = AUTO_HOLD_ACCEL  # m/s^2, fixed PCM hold request with cruise off
+        pcm_accel_cmd = AUTO_HOLD_ACCEL  # m/s^2, fixed PCM hold request when long control is off
         self.permit_braking = True  # hold requires PERMIT_BRAKING=1
     elif wheels_stopped and (stopping or req <= 0.0 or pcm_hold):  # standstill hold & wait gate until PCM exits state 7/11
       reset_offset = not self.pcm_standstill_seen  # pulse RS=0 once to enter state 11 and reseed frozen stop integrator

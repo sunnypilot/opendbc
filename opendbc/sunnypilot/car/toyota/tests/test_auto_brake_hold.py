@@ -52,7 +52,6 @@ class TestAutoBrakeHoldController(unittest.TestCase):
 
   def test_no_hold_outside_owned_channel(self):
     cases = [
-      ("cruise enabled", dict(cruise_enabled=True), {}),
       ("gas", dict(gas_pressed=True), {}),
       ("main off", dict(cruise_available=False), {}),
       ("moving", dict(stopped=False), {}),
@@ -60,6 +59,7 @@ class TestAutoBrakeHoldController(unittest.TestCase):
       ("reverse", dict(gear=GearShifter.reverse), {}),
       ("neutral", dict(gear=GearShifter.neutral), {}),
       ("long active", {}, {"long_active": True}),
+      ("cruise on long active", dict(cruise_enabled=True), {"long_active": True}),
       ("cancel", {}, {"cancel_requested": True}),
     ]
     for name, state_kwargs, update_kwargs in cases:
@@ -69,6 +69,15 @@ class TestAutoBrakeHoldController(unittest.TestCase):
         for _ in range(SETTLE_FRAMES + 10):
           ctrl.update(cs, **update_kwargs)
         self.assertFalse(ctrl.active)
+
+  def test_hold_allowed_with_cruise_on_and_long_off(self):
+    ctrl = self._make()
+    cs = self._settle(ctrl, cruise_enabled=True)
+    self.assertTrue(ctrl.update(cs))
+    for _ in range(10):
+      self.assertTrue(ctrl.update(cs))
+    self.assertFalse(ctrl.update(cs, long_active=True))
+    self.assertFalse(ctrl.active)
 
   def test_uses_local_wheel_stop_not_global_standstill(self):
     ctrl = self._make()
@@ -135,7 +144,7 @@ class TestAutoBrakeHoldController(unittest.TestCase):
   def test_gas_cruise_main_gear_change_movement_and_cancel_release_hold(self):
     cases = [
       ("gas", dict(gas_pressed=True), {}),
-      ("cruise", dict(cruise_enabled=True), {}),
+      ("cruise on long active", dict(cruise_enabled=True), {"long_active": True}),
       ("main off", dict(cruise_available=False), {}),
       ("moving", dict(stopped=False), {}),
       ("park", dict(gear=GearShifter.park), {}),
@@ -249,6 +258,21 @@ class TestToyotaAutoHoldCarControllerOutput(unittest.TestCase):
 
     self.assertIsNotNone(released)
     self.assertAlmostEqual(released["ACCEL_CMD"], 0.0, places=3)
+
+  def test_hold_with_cruise_on_and_long_off(self):
+    cs = FakeIntegrationCarState()
+    cs.out.cruiseState.enabled = True
+    last = None
+    for _ in range(SETTLE_FRAMES + 20):
+      decoded = self._update(cs)
+      if decoded is not None:
+        last = decoded
+
+    self.assertIsNotNone(last)
+    self.assertAlmostEqual(last["ACCEL_CMD"], AUTO_HOLD_ACCEL, places=3)
+    self.assertEqual(last["PERMIT_BRAKING"], 1)
+    self.assertEqual(last["RELEASE_STANDSTILL"], 0)
+    self.assertEqual(last["CANCEL_REQ"], 0)
 
 
 if __name__ == "__main__":

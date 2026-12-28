@@ -66,8 +66,7 @@ class AutoBrakeHoldCarController(AutoBrakeHold):
     stopped = self._wheels_stopped(CS)
     gear_allowed = CS.out.gearShifter not in DISALLOWED_GEARS
     hold_allowed = (stopped and gear_allowed and CS.out.cruiseState.available and
-                    not CS.out.cruiseState.enabled and not CS.out.gasPressed and
-                    not long_active and not cancel_requested)
+                    not CS.out.gasPressed and not long_active and not cancel_requested)
 
     if not hold_allowed:
       self._reset()
