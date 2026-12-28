@@ -3,6 +3,8 @@
 
 #include "opendbc/safety/declarations.h"
 
+#define TOYOTA_AUTO_HOLD_ACCEL -1000  // -1.0 m/s^2 in ACC_CONTROL units
+
 // Stock longitudinal
 #define TOYOTA_BASE_TX_MSGS \
   {0x191, 0, 8, .check_relay = true}, {0x412, 0, 8, .check_relay = true}, {0x1D2, 0, 8, .check_relay = false},  /* LKAS + LTA + PCM cancel cmd */  \
@@ -262,7 +264,14 @@ static bool toyota_tx_hook(const CANPacket_t *msg) {
       // SecOC cars move accel to 0x183. Only allow inactive accel on 0x343 to match stock behavior
       violation = desired_accel != TOYOTA_LONG_LIMITS.inactive_accel;
     }
-    const bool accel_violation = longitudinal_accel_checks(desired_accel, TOYOTA_LONG_LIMITS);
+    const bool toyota_auto_hold = safety_setup.toyota_auto_brake_hold &&
+                                  !safety.controls_allowed &&
+                                  !safety.vehicle_moving &&
+                                  !safety.gas_pressed &&
+                                  safety.acc_main_on &&
+                                  (desired_accel == TOYOTA_AUTO_HOLD_ACCEL) &&
+                                  GET_BIT(msg, 30U) && !GET_BIT(msg, 31U) && !GET_BIT(msg, 24U);
+    const bool accel_violation = !toyota_auto_hold && longitudinal_accel_checks(desired_accel, TOYOTA_LONG_LIMITS);
     violation = violation || accel_violation;
 
     // only ACC messages that cancel are allowed when openpilot is not controlling longitudinal
@@ -441,6 +450,7 @@ static safety_config toyota_init(uint16_t param) {
   const uint16_t TOYOTA_PARAM_SP_UNSUPPORTED_DSU = 1;
   const uint16_t TOYTOA_PARAM_SP_GAS_INTERCEPTOR = 2;
   const uint16_t TOYOTA_PARAM_SP_ENHANCED_BSM = 4;
+  const uint16_t TOYOTA_PARAM_SP_AUTO_BRAKE_HOLD = 8;
 
 #ifdef ALLOW_DEBUG
   const uint32_t TOYOTA_PARAM_SECOC = 8UL << TOYOTA_PARAM_OFFSET;
@@ -456,6 +466,7 @@ static safety_config toyota_init(uint16_t param) {
   const bool toyota_unsupported_dsu = GET_FLAG(safety_setup.current_safety_param_sp, TOYOTA_PARAM_SP_UNSUPPORTED_DSU);
   safety_setup.enable_gas_interceptor = GET_FLAG(safety_setup.current_safety_param_sp, TOYTOA_PARAM_SP_GAS_INTERCEPTOR);
   safety_setup.toyota_enhanced_bsm = GET_FLAG(safety_setup.current_safety_param_sp, TOYOTA_PARAM_SP_ENHANCED_BSM);
+  safety_setup.toyota_auto_brake_hold = GET_FLAG(safety_setup.current_safety_param_sp, TOYOTA_PARAM_SP_AUTO_BRAKE_HOLD);
 
   // gas interceptor should not be used if openpilot is not controlling longitudinal or is a TSK car
   if (safety_setup.toyota_stock_longitudinal || safety_setup.toyota_secoc) {

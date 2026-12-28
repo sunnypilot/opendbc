@@ -10,6 +10,7 @@ from opendbc.car.toyota import toyotacan
 from opendbc.car.toyota.values import CAR, CarControllerParams, ToyotaFlags
 from opendbc.can import CANPacker
 
+from opendbc.sunnypilot.car.toyota.auto_brake_hold import AUTO_HOLD_ACCEL, AutoBrakeHoldCarController
 from opendbc.sunnypilot.car.toyota.enhanced_bsm import EnhancedBsmCarController
 from opendbc.sunnypilot.car.toyota.gas_interceptor import GasInterceptorCarController
 from opendbc.sunnypilot.car.toyota.values import ToyotaFlagsSP
@@ -94,6 +95,7 @@ class CarController(CarControllerBase, GasInterceptorCarController):
     self.secoc_prev_reset_counter = 0
 
     self.enhanced_bsm = EnhancedBsmCarController()
+    self.auto_brake_hold = AutoBrakeHoldCarController(CP, CP_SP)
 
   def update(self, CC, CC_SP, CS, now_nanos):
     actuators = CC.actuators
@@ -180,6 +182,11 @@ class CarController(CarControllerBase, GasInterceptorCarController):
         self.secoc_lta_message_counter += 1
         can_sends.append(lta_steer_2)
 
+    if self.auto_brake_hold.enabled:
+      hold_active = self.auto_brake_hold.update(CS, long_active=CC.longActive, cancel_requested=pcm_cancel_cmd)
+    else:
+      hold_active = False
+
     # handle UI messages
     fcw_alert = hud_control.visualAlert == VisualAlert.fcw
     steer_alert = hud_control.visualAlert in (VisualAlert.steerRequired, VisualAlert.ldw)
@@ -198,8 +205,7 @@ class CarController(CarControllerBase, GasInterceptorCarController):
           else:
             self.distance_button = 0
 
-        pcm_accel_cmd, standstill_req = self._update_longitudinal(CC, CS, neutral_accel, target_accel)
-
+        pcm_accel_cmd, standstill_req = self._update_longitudinal(CC, CS, neutral_accel, target_accel, hold_active)
         main_accel_cmd = 0. if self.CP.flags & ToyotaFlags.SECOC.value else pcm_accel_cmd
         can_sends.append(toyotacan.create_accel_command(self.packer, main_accel_cmd, pcm_cancel_cmd, self.permit_braking, standstill_req,
                                                         lead, CS.acc_type, fcw_alert, self.distance_button))
@@ -294,7 +300,7 @@ class CarController(CarControllerBase, GasInterceptorCarController):
 
   # *** longitudinal: 33.3 Hz ***
 
-  def _update_longitudinal(self, CC, CS, neutral_accel: float, target_accel: float) -> tuple[float, bool]:
+  def _update_longitudinal(self, CC, CS, neutral_accel: float, target_accel: float, hold_active: bool = False) -> tuple[float, bool]:
     req = CC.actuators.accel  # m/s^2, desired vehicle accel
     stopping = CC.actuators.longControlState == LongCtrlState.stopping  # planner stopping state
     v = CS.out.vEgo  # m/s, vehicle speed
@@ -336,6 +342,9 @@ class CarController(CarControllerBase, GasInterceptorCarController):
       self.ref_accel_smoothed = None  # reset lag-comp state so engage doesn't inject a derivative spike
       self.model_accel_hist.clear()  # drop stale pre-override model history
       pcm_accel_cmd = float(np.clip(req, self.params.ACCEL_MIN, self.params.ACCEL_MAX))  # m/s^2, passthrough clipped req while inactive
+      if hold_active:
+        pcm_accel_cmd = AUTO_HOLD_ACCEL  # m/s^2, fixed PCM hold request with cruise off
+        self.permit_braking = True  # hold requires PERMIT_BRAKING=1
     elif wheels_stopped and (stopping or req <= 0.0 or pcm_hold):  # standstill hold & wait gate until PCM exits state 7/11
       reset_offset = not self.pcm_standstill_seen  # pulse RS=0 once to enter state 11 and reseed frozen stop integrator
       self.permit_braking = True  # keep friction brakes armed at standstill (prevents uphill rollback)
@@ -406,4 +415,4 @@ class CarController(CarControllerBase, GasInterceptorCarController):
       self.model_accel_hist.append(self.powertrain_accel - self.brake_accel - drag)  # m/s^2, store net predicted flat-road accel for delay buffer
 
     self.pcm_hist.append((pcm_accel_cmd, self.permit_braking, CS.pcm_accel_net, CS.out.cruiseState.enabled))  # record sent cmd for 2-tick readback
-    return pcm_accel_cmd, self.standstill_req or reset_offset
+    return pcm_accel_cmd, self.standstill_req or reset_offset or hold_active

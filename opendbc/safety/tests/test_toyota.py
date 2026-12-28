@@ -260,6 +260,70 @@ class TestToyotaSafetyTorqueGasInterceptor(TestToyotaSafetyGasInterceptorBase, T
   def setUpClass(cls):
     if cls.__name__ == "TestToyotaSafetyTorqueGasInterceptor":
       raise unittest.SkipTest
+class TestToyotaAutoBrakeHoldSafety(TestToyotaSafetyTorque):
+  SAFETY_PARAM_SP = ToyotaSafetyFlagsSP.AUTO_BRAKE_HOLD
+
+  def _set_channel_owned(self):
+    self._reset_safety_hooks()
+    self._rx(self._acc_state_msg(True))
+    self._rx(self._pcm_status_msg(False))
+    self._rx(self._user_gas_msg(False))
+    self._rx(self._speed_msg(0))
+
+  def _hold_msg(self, accel=-1.0, permit_braking=1, release_standstill=0, cancel_req=0):
+    return self.packer.make_can_msg_safety("ACC_CONTROL", 0, {
+      "ACCEL_CMD": accel,
+      "PERMIT_BRAKING": permit_braking,
+      "RELEASE_STANDSTILL": release_standstill,
+      "CANCEL_REQ": cancel_req,
+    })
+
+  def test_0343_hold_requires_owned_channel(self):
+    self._set_channel_owned()
+    self.assertTrue(self._tx(self._hold_msg()))
+
+    for name, change in (
+      ("moving", lambda: self._rx(self._speed_msg(1))),
+      ("gas", lambda: self._rx(self._user_gas_msg(True))),
+      ("main off", lambda: self._rx(self._acc_state_msg(False))),
+    ):
+      with self.subTest(name=name):
+        self._set_channel_owned()
+        self.assertTrue(self._tx(self._hold_msg()))
+        change()
+        self.assertFalse(self._tx(self._hold_msg()))
+
+  def test_0343_hold_requires_exact_request(self):
+    self._set_channel_owned()
+    for accel in (-1.1, -0.9, 1.0):
+      self.assertFalse(self._tx(self._hold_msg(accel=accel)), accel)
+    for kwargs in (dict(permit_braking=0), dict(release_standstill=1), dict(cancel_req=1)):
+      self.assertFalse(self._tx(self._hold_msg(**kwargs)), kwargs)
+    self.assertTrue(self._tx(self._hold_msg()))
+
+  def test_0343_hold_requires_flag(self):
+    self.safety.set_current_safety_param_sp(0)
+    self.safety.set_safety_hooks(self.SAFETY_MODEL, self.SAFETY_PARAM)
+    self.safety.init_tests()
+    self._rx(self._acc_state_msg(True))
+    self._rx(self._pcm_status_msg(False))
+    self._rx(self._user_gas_msg(False))
+    self._rx(self._speed_msg(0))
+    self.assertFalse(self._tx(self._hold_msg()))
+
+    self.safety.set_controls_allowed(True)
+    self.assertTrue(self._tx(self._hold_msg()))
+
+  def test_0343_hold_not_allowed_with_stock_longitudinal(self):
+    self.safety.set_safety_hooks(self.SAFETY_MODEL, self.SAFETY_PARAM | ToyotaSafetyFlags.STOCK_LONGITUDINAL)
+    self.safety.init_tests()
+    self._rx(self._acc_state_msg(True))
+    self._rx(self._pcm_status_msg(False))
+    self._rx(self._user_gas_msg(False))
+    self._rx(self._speed_msg(0))
+    self.assertFalse(self._tx(self._hold_msg()))
+
+
 class TestToyotaSafetyAngle(TestToyotaSafetyBase, common.AngleSteeringSafetyTest):
 
   # Angle control limits
