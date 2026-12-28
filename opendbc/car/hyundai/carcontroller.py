@@ -1,3 +1,5 @@
+import json
+import math
 import numpy as np
 from opendbc.can import CANPacker
 from opendbc.car import Bus, DT_CTRL, make_tester_present_msg, structs
@@ -23,6 +25,36 @@ LongCtrlState = structs.CarControl.Actuators.LongControlState
 MAX_ANGLE = 85
 MAX_ANGLE_FRAMES = 89
 MAX_ANGLE_CONSECUTIVE_FRAMES = 2
+
+# Sonata CAN FD EPS faults after ~5 frames above STEER_MAX. 3 on / 3 off held clean on-car, 3 on / 2 off faulted.
+BURST_FRAMES = 3
+BURST_MAX_ANGLE = 440  # deg, wheel hits its lock at ~470
+
+# live tuning, reread once a second: name -> (default, min, max)
+STEER_TUNE_PATH = "/dev/shm/steer.json"
+STEER_TUNE = {
+  "burst_slow": (534, 409, 1023),  # burst torque below burst_slow_speed
+  "burst": (534, 409, 1023),  # burst torque from there to burst_max_speed
+  "burst_slow_speed": (2.5, 0., 4.5),  # m/s
+  "burst_max_speed": (4.5, 0., 6.7),  # m/s
+  "damping": (3, 0, 100),
+  "damping_low_speed": (6.7, 0., 15.),  # m/s, low damping up to here
+  "damping_full_speed": (11.2, 5., 30.),  # m/s, damping 100 from here
+}
+
+
+def load_steer_tune(path=STEER_TUNE_PATH):
+  tune = {k: v[0] for k, v in STEER_TUNE.items()}
+  try:
+    with open(path) as f:
+      raw = json.load(f)
+    for k, (_, lo, hi) in STEER_TUNE.items():
+      if k in raw and math.isfinite(float(raw[k])):
+        tune[k] = min(max(float(raw[k]), lo), hi)
+  except (OSError, ValueError, TypeError, OverflowError):
+    pass
+  tune["damping_full_speed"] = max(tune["damping_full_speed"], tune["damping_low_speed"] + 1.)
+  return tune
 
 # On some HKG CAN and CAN FD non-CANFD_ALT_BUTTONS, the cancel button (CF_Clu_CruiseSwState / CRUISE_BUTTONS = 4) is
 # a pause/resume toggle, not a dedicated cancel. Firing it mid-brake inadvertently can cause a re-enable attempt
@@ -72,6 +104,16 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
 
     self.accel_last = 0
     self.apply_torque_last = 0
+    # the gamepad gets the most the EPS takes without faulting, the model ping pongs with it
+    self.joystick_steer = False
+    self.joystick_params = CarControllerParams(CP)
+    if CP.flags & HyundaiFlags.CANFD:
+      self.joystick_params.STEER_MAX = 409
+      self.joystick_params.STEER_DELTA_UP = 10
+      self.joystick_params.STEER_DELTA_DOWN = 10
+    self.burst_frame = 0
+    self.burst_faulted = False
+    self.steer_tune = load_steer_tune()
     self.car_fingerprint = CP.carFingerprint
     self.last_button_frame = 0
     self.cancel_counter = 0
@@ -87,8 +129,10 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
     hud_control = CC.hudControl
 
     # steering torque
-    new_torque = int(round(actuators.torque * self.params.STEER_MAX))
-    apply_torque = apply_driver_steer_torque_limits(new_torque, self.apply_torque_last, CS.out.steeringTorque, self.params)
+    self.joystick_steer = any(p.key == "joystickSteer" for p in CC_SP.params)
+    steer_params = self.joystick_params if self.joystick_steer else self.params
+    new_torque = int(round(actuators.torque * steer_params.STEER_MAX))
+    apply_torque = apply_driver_steer_torque_limits(new_torque, self.apply_torque_last, CS.out.steeringTorque, steer_params)
 
     # >90 degree steering fault prevention
     self.angle_limit_counter, apply_steer_req = common_fault_avoidance(abs(CS.out.steeringAngleDeg) >= MAX_ANGLE, CC.latActive,
@@ -143,7 +187,7 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
     can_sends.extend(IntelligentCruiseButtonManagementInterface.update_icbm(self, CS, CC_SP, self.packer, self.frame, self.last_button_frame, self.CAN))
 
     new_actuators = actuators.as_builder()
-    new_actuators.torque = apply_torque / self.params.STEER_MAX
+    new_actuators.torque = apply_torque / steer_params.STEER_MAX
     new_actuators.torqueOutputCan = apply_torque
     new_actuators.accel = self.tuning.actual_accel
 
@@ -198,6 +242,18 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
 
     return can_sends
 
+  def get_burst_torque(self, apply_torque, lat_active, CS):
+    # returns the torque to send, always starts with BURST_FRAMES at STEER_MAX so bursts are never back to back
+    self.burst_faulted |= CS.out.steerFaultTemporary or CS.out.steerFaultPermanent
+    if not lat_active or self.burst_faulted or not self.joystick_steer or abs(apply_torque) < self.joystick_params.STEER_MAX or \
+       CS.out.vEgo > self.steer_tune["burst_max_speed"] or abs(CS.out.steeringAngleDeg) > BURST_MAX_ANGLE:
+      self.burst_frame = 0
+      return apply_torque
+    burst = self.burst_frame % (2 * BURST_FRAMES) >= BURST_FRAMES
+    self.burst_frame += 1
+    burst_torque = self.steer_tune["burst_slow" if CS.out.vEgo < self.steer_tune["burst_slow_speed"] else "burst"]
+    return int(math.copysign(burst_torque, apply_torque)) if burst else apply_torque
+
   def create_canfd_msgs(self, apply_steer_req, apply_torque, set_speed_in_units, accel, stopping, hud_control, CS, CC):
     can_sends = []
 
@@ -205,7 +261,17 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
     lka_steering_long = lka_steering and self.CP.openpilotLongitudinalControl
 
     # steering control
-    can_sends.extend(hyundaicanfd.create_steering_messages(self.packer, self.CP, self.CAN, CC.enabled, apply_steer_req, apply_torque, self.lkas_icon))
+    # low damping lets the wheel turn faster at low speed, full damping keeps it stable above that
+    if self.frame % 100 == 0 and self.burst_frame == 0:  # never change mid-burst
+      tune = load_steer_tune()
+      if tune != self.steer_tune:
+        self.steer_tune = tune
+        self.burst_faulted = False  # a deliberate change rearms bursts
+    damping_gain = int(np.interp(CS.out.vEgo, [self.steer_tune["damping_low_speed"], self.steer_tune["damping_full_speed"]],
+                                 [self.steer_tune["damping"], 100])) if self.joystick_steer else 100
+    can_sends.extend(hyundaicanfd.create_steering_messages(self.packer, self.CP, self.CAN, CC.enabled, apply_steer_req,
+                                                           self.get_burst_torque(apply_torque, CC.latActive, CS), self.lkas_icon,
+                                                           damping_gain))
 
     # prevent LFA from activating on LKA steering cars by sending "no lane lines detected" to ADAS ECU
     if self.frame % 5 == 0 and lka_steering:
