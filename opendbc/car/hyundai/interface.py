@@ -179,6 +179,12 @@ class CarInterface(CarInterfaceBase):
       ret.safetyParam |= HyundaiSafetyFlagsSP.ESCC
       stock_cp.radarUnavailable = False
 
+    # The camera faults when the MDPS reports steering it did not request. The radar then faults FCA.
+    # With openpilot longitudinal or ESCC the FCA messages are handled differently, so keep stock forwarding there.
+    if candidate == CAR.GENESIS_G90 and not stock_cp.openpilotLongitudinalControl and not (ret.flags & HyundaiFlagsSP.ENHANCED_SCC):
+      ret.flags |= HyundaiFlagsSP.CAMERA_MDPS12.value
+      ret.safetyParam |= HyundaiSafetyFlagsSP.CAMERA_MDPS12
+
     if stock_cp.flags & HyundaiFlags.HAS_LDA_BUTTON:
       ret.safetyParam |= HyundaiSafetyFlagsSP.HAS_LDA_BUTTON
 

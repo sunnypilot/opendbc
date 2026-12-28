@@ -248,6 +248,75 @@ class TestHyundaiSafetyCameraSCC(TestHyundaiSafety):
         self._rx(self._acc_state_msg(should_turn_acc_main_on))
         self.assertEqual(should_turn_acc_main_on, self.safety.get_acc_main_on())
 @parameterized_class(LDA_BUTTON)
+class TestHyundaiSafetyCameraMdps12(TestHyundaiSafety):
+  """Genesis G90: MDPS12 to the camera is replaced while we are sending it"""
+  TX_MSGS = [[0x340, 0], [0x4F1, 0], [0x485, 0], [0x251, 2]]
+  FWD_SAMPLES = 20
+
+  @classmethod
+  def setUpClass(cls):
+    if cls.__name__ == "TestHyundaiSafetyCameraMdps12":
+      raise unittest.SkipTest
+
+  def setUp(self):
+    self.packer = CANPackerSafety("hyundai_can_generated")
+    self.safety = libsafety_py.libsafety
+    self._safety_param_sp = HyundaiSafetyFlagsSP.CAMERA_MDPS12 | self.SAFETY_PARAM_SP
+    self.safety.set_current_safety_param_sp(self._safety_param_sp)
+    self.safety.set_safety_hooks(CarParams.SafetyModel.hyundai, self.SAFETY_PARAM)
+    self.safety.init_tests()
+
+  def _mdps12_msg(self, bus, active=0, **values):
+    return self.packer.make_can_msg_safety("MDPS12", bus, {"CF_Mdps_ToiActive": active, **values})
+
+  def _mdps12_forwarded(self):
+    return self.safety.safety_fwd_hook(0, 0x251) == 2
+
+  def test_mdps12_tx(self):
+    for controls_allowed in (True, False):
+      self.safety.set_controls_allowed(controls_allowed)
+      self.assertTrue(self._tx(self._mdps12_msg(2)))
+      self.assertTrue(self._tx(self._mdps12_msg(2, CF_Mdps_FailStat=1, CF_Mdps_ToiFlt=1, CR_Mdps_StrColTq=500)))
+      self.assertFalse(self._tx(self._mdps12_msg(2, active=1)))
+      # never to the car side
+      self.assertFalse(self._tx(self._mdps12_msg(0)))
+
+  def test_mdps12_forwarded_until_replaced(self):
+    self.assertTrue(self._mdps12_forwarded())
+    for _ in range(self.FWD_SAMPLES * 2):
+      self._rx(self._mdps12_msg(0, active=1))
+      self.assertTrue(self._mdps12_forwarded())
+
+    # a rejected message doesn't take over
+    self.assertFalse(self._tx(self._mdps12_msg(2, active=1)))
+    self.assertTrue(self._mdps12_forwarded())
+
+    self.assertTrue(self._tx(self._mdps12_msg(2)))
+    self.assertFalse(self._mdps12_forwarded())
+
+  def test_mdps12_forwarding_resumes(self):
+    for _ in range(300):
+      self._rx(self._mdps12_msg(0, active=1))
+      self.assertTrue(self._tx(self._mdps12_msg(2)))
+      self.assertFalse(self._mdps12_forwarded())
+
+    for i in range(1, self.FWD_SAMPLES * 20):
+      self._rx(self._mdps12_msg(0, active=1))
+      self.assertEqual(i >= self.FWD_SAMPLES, self._mdps12_forwarded())
+
+  def test_mdps12_only_from_car_side(self):
+    # the camera side is never blocked
+    self.assertTrue(self._tx(self._mdps12_msg(2)))
+    self.assertEqual(0, self.safety.safety_fwd_hook(2, 0x251))
+
+  def test_mdps12_not_with_longitudinal(self):
+    self.safety.set_safety_hooks(CarParams.SafetyModel.hyundai, HyundaiSafetyFlags.LONG)
+    self.safety.init_tests()
+    self.assertFalse(self._tx(self._mdps12_msg(2)))
+    self.assertTrue(self._mdps12_forwarded())
+
+
+@parameterized_class(LDA_BUTTON)
 class TestHyundaiSafetyFCEV(TestHyundaiSafety):
   SAFETY_PARAM = HyundaiSafetyFlags.FCEV_GAS
 

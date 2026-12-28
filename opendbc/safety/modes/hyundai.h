@@ -160,6 +160,7 @@ static void hyundai_rx_hook(const CANPacket_t *msg) {
     int torque_driver_new = from_offset(GET_BYTES_LE(msg, 0, 2) & 0x7ffU, 1024);
     // update array of samples
     update_sample(&safety.torque_driver, torque_driver_new);
+    safety.hyundai_mdps12_since_tx = safety_min_uint8(safety.hyundai_mdps12_since_tx + 1U, HYUNDAI_MDPS12_FWD_SAMPLES);
   }
 
   if (msg_matches(msg, 0x391U, 0U)) {
@@ -295,7 +296,23 @@ static bool hyundai_tx_hook(const CANPacket_t *msg) {
     }
   }
 
+  // MDPS12: only sent to the camera, to hide steering it did not request
+  if (msg->addr == 0x251U) {
+    bool toi_active = GET_BIT(msg, 13U);
+    if (toi_active) {
+      tx = false;
+    } else {
+      safety.hyundai_mdps12_since_tx = 0U;
+    }
+  }
+
   return tx;
+}
+
+static bool hyundai_fwd_hook(int bus_num, int addr) {
+  // Replace the stock MDPS12 to the camera only while we are sending it, so the camera is never left without one
+  return safety_setup.hyundai_camera_mdps12 && (bus_num == 0) && (addr == 0x251) &&
+         (safety.hyundai_mdps12_since_tx < HYUNDAI_MDPS12_FWD_SAMPLES);
 }
 
 static safety_config hyundai_init(uint16_t param) {
@@ -304,6 +321,11 @@ static safety_config hyundai_init(uint16_t param) {
     {0x38D, 0, 8, .check_relay = false},  // FCA11 Bus 0
     {0x483, 0, 8, .check_relay = false},  // FCA12 Bus 0
     {0x7D0, 0, 8, .check_relay = false},  // radar UDS TX addr Bus 0 (for radar disable)
+  };
+
+  static const CanMsg HYUNDAI_CAMERA_MDPS12_TX_MSGS[] = {
+    HYUNDAI_COMMON_TX_MSGS(0)
+    {0x251, 2, 8, .check_relay = false},  // MDPS12 Bus 2 (to camera), stock forwarding is blocked in the fwd hook
   };
 
   static const CanMsg HYUNDAI_CAMERA_SCC_TX_MSGS[] = {
@@ -448,7 +470,11 @@ static safety_config hyundai_init(uint16_t param) {
       HYUNDAI_LDA_BUTTON_ADDR_CHECK
     };
 
-    SET_TX_MSGS(HYUNDAI_TX_MSGS, ret);
+    if (safety_setup.hyundai_camera_mdps12) {
+      SET_TX_MSGS(HYUNDAI_CAMERA_MDPS12_TX_MSGS, ret);
+    } else {
+      SET_TX_MSGS(HYUNDAI_TX_MSGS, ret);
+    }
     if (safety_setup.hyundai_fcev_gas_signal) {
       if (safety_setup.hyundai_has_lda_button) {
         SET_RX_CHECKS(hyundai_fcev_lda_button_rx_checks, ret);
@@ -506,6 +532,7 @@ static const safety_hooks hyundai_hooks = {
   .init = hyundai_init,
   .rx = hyundai_rx_hook,
   .tx = hyundai_tx_hook,
+  .fwd = hyundai_fwd_hook,
   .get_counter = hyundai_get_counter,
   .get_checksum = hyundai_get_checksum,
   .compute_checksum = hyundai_compute_checksum,

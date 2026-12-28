@@ -14,6 +14,7 @@ from opendbc.sunnypilot.car.hyundai.icbm import IntelligentCruiseButtonManagemen
 from opendbc.sunnypilot.car.hyundai.longitudinal.controller import LongitudinalController
 from opendbc.sunnypilot.car.hyundai.lead_data_ext import LeadDataCarController
 from opendbc.sunnypilot.car.hyundai.mads import MadsCarController
+from opendbc.sunnypilot.car.hyundai.values import HyundaiFlagsSP
 
 VisualAlert = structs.CarControl.HUDControl.VisualAlert
 LongCtrlState = structs.CarControl.Actuators.LongControlState
@@ -162,6 +163,10 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
                                               hud_control.leftLaneVisible, hud_control.rightLaneVisible,
                                               left_lane_warning, right_lane_warning,
                                               self.lkas_icon))
+
+    # 100 Hz, same as the MDPS. The panda resumes stock forwarding if this stops, so don't mask stale data
+    if self.CP_SP.flags & HyundaiFlagsSP.CAMERA_MDPS12 and CS.out.canValid:
+      can_sends.append(hyundaican.create_camera_mdps12(self.packer, self.frame, CS.mdps12))
 
     # Button messages
     if not self.CP.openpilotLongitudinalControl:
