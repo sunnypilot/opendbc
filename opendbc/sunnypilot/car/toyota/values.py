@@ -16,6 +16,7 @@ class ToyotaFlagsSP(IntFlag):
   STOP_AND_GO_HACK = 16
   TSS2_SMOOTH = 32
   ENHANCED_BSM = 64
+  AUTO_BRAKE_HOLD = 128
 
 
 # kiBP, kiV for the PCM accel PID with TSS2_SMOOTH
@@ -27,3 +28,4 @@ class ToyotaSafetyFlagsSP:
   UNSUPPORTED_DSU = 1
   GAS_INTERCEPTOR = 2
   ENHANCED_BSM = 4
+  AUTO_BRAKE_HOLD = 8

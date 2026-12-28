@@ -13,6 +13,7 @@ from opendbc.car.toyota.values import CAR, NO_STOP_TIMER_CAR, TSS2_CAR, \
                                         CarControllerParams, ToyotaFlags
 from opendbc.can import CANPacker
 
+from opendbc.sunnypilot.car.toyota.auto_brake_hold import AUTO_HOLD_ACCEL, AutoBrakeHoldCarController
 from opendbc.sunnypilot.car.toyota.enhanced_bsm import EnhancedBsmCarController
 from opendbc.sunnypilot.car.toyota.gas_interceptor import GasInterceptorCarController
 from opendbc.sunnypilot.car.toyota.values import ToyotaFlagsSP, TSS2_SMOOTH_KI
@@ -175,6 +176,7 @@ class CarController(CarControllerBase, GasInterceptorCarController):
     self.secoc_prev_reset_counter = 0
 
     self.enhanced_bsm = EnhancedBsmCarController()
+    self.auto_brake_hold = AutoBrakeHoldCarController(CP, CP_SP)
 
   def update(self, CC, CC_SP, CS, now_nanos):
     actuators = CC.actuators
@@ -302,6 +304,11 @@ class CarController(CarControllerBase, GasInterceptorCarController):
           self.standstill_req = True
 
     self.last_standstill = CS.out.standstill
+
+    if self.auto_brake_hold.enabled:
+      hold_active = self.auto_brake_hold.update(CS, long_active=CC.longActive, cancel_requested=pcm_cancel_cmd)
+    else:
+      hold_active = False
 
     # handle UI messages
     fcw_alert = hud_control.visualAlert == VisualAlert.fcw
@@ -515,6 +522,10 @@ class CarController(CarControllerBase, GasInterceptorCarController):
             self.permit_braking = False
 
           pcm_accel_cmd = pcm_accel_cmd if self.CP.carFingerprint in TSS2_CAR else actuators.accel
+        if hold_active:
+          pcm_accel_cmd = AUTO_HOLD_ACCEL
+          self.permit_braking = True
+
         pcm_accel_cmd = float(np.clip(pcm_accel_cmd, self.params.ACCEL_MIN, self.params.ACCEL_MAX))
 
         if self.pcm_model:
@@ -532,8 +543,9 @@ class CarController(CarControllerBase, GasInterceptorCarController):
           self.accel_hist = [self.accel_hist[1], pcm_accel_cmd]
           self.pb_hist = [self.pb_hist[1], self.permit_braking]
 
+        standstill_req = self.standstill_req or reset_offset or hold_active
         main_accel_cmd = 0. if self.CP.flags & ToyotaFlags.SECOC.value else pcm_accel_cmd
-        can_sends.append(toyotacan.create_accel_command(self.packer, main_accel_cmd, pcm_cancel_cmd, self.permit_braking, self.standstill_req or reset_offset,
+        can_sends.append(toyotacan.create_accel_command(self.packer, main_accel_cmd, pcm_cancel_cmd, self.permit_braking, standstill_req,
                                                         lead, CS.acc_type, fcw_alert, self.distance_button))
         if self.CP.flags & ToyotaFlags.SECOC.value:
           acc_cmd_2 = toyotacan.create_accel_command_2(self.packer, pcm_accel_cmd)
