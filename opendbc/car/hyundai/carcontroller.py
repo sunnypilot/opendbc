@@ -133,8 +133,6 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
     self.last_button_frame = 0
     self.cancel_counter = 0
 
-    self.apply_angle_last = 0
-
   def update(self, CC, CC_SP, CS, now_nanos):
     EsccCarController.update_escc(self, CS)
     LeadDataCarController.update_lead_data(self, CC_SP)
@@ -159,7 +157,11 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
       desired_angle = float(np.clip(actuators.steeringAngleDeg, -self.params.ANGLE_LIMITS.STEER_ANGLE_MAX, self.params.ANGLE_LIMITS.STEER_ANGLE_MAX))
 
       if self.frame % 20 == 0:
-        self._turn_personality = int(self._params_reader.get("TurnPersonality") or 0)
+        try:
+          raw_val = self._params_reader.get("TurnPersonality")
+          self._turn_personality = int(raw_val) if raw_val is not None else 0
+        except (TypeError, ValueError):
+          self._turn_personality = 0
 
       # 0 = Default (stock), 1 = Moderate, 2 = Aggressive
       filter_profiles = {
