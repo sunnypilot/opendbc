@@ -13,7 +13,7 @@ from opendbc.sunnypilot.car.toyota.values import ToyotaFlagsSP
 GearShifter = structs.CarState.GearShifter
 
 DISALLOWED_GEARS = (GearShifter.park, GearShifter.reverse, GearShifter.neutral)
-SETTLE_FRAMES = 50  # 0.5 s at 100 Hz of brake-pressed standstill before holding
+SETTLE_FRAMES = 100  # 1 s at 100 Hz of brake-pressed standstill before holding
 AUTO_HOLD_ACCEL = -1.0  # m/s^2, the standstill request accepted by the PCM and safety
 
 
