@@ -158,7 +158,7 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
       v_ego_raw = CS.out.vEgoRaw
       desired_angle = float(np.clip(actuators.steeringAngleDeg, -self.params.ANGLE_LIMITS.STEER_ANGLE_MAX, self.params.ANGLE_LIMITS.STEER_ANGLE_MAX))
 
-    if self.frame % 20 == 0:
+      if self.frame % 20 == 0:
         self._turn_personality = int(self._params_reader.get("TurnPersonality") or 0)
 
       # 0 = Default (stock), 1 = Moderate, 2 = Aggressive
