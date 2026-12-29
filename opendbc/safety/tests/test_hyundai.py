@@ -519,5 +519,21 @@ class TestHyundaiNonSCCSafety_HEV_EV(TestHyundaiSafety):
   def _user_gas_msg(self, gas):
     values = {self.GAS_MSG[1]: gas}
     return self.packer.make_can_msg_safety(self.GAS_MSG[0], 0, values)
+@parameterized_class(LDA_BUTTON)
+class TestHyundaiLegacyLongitudinalSafety(TestHyundaiLongitudinalSafety):
+  # e.g. Kia Ceed PHEV 2021: legacy RX checks, but openpilot longitudinal
+  SAFETY_MODEL = CarParams.SafetyModel.hyundaiLegacy
+  SAFETY_PARAM = HyundaiSafetyFlags.LONG | HyundaiSafetyFlags.HYBRID_GAS
+
+  @classmethod
+  def setUpClass(cls):
+    if cls.__name__ == "TestHyundaiLegacyLongitudinalSafety":
+      raise unittest.SkipTest
+
+  def _user_gas_msg(self, gas):
+    values = {"CR_Vcu_AccPedDep_Pos": gas}
+    return self.packer.make_can_msg_safety("E_EMS11", 0, values)
+
+
 if __name__ == "__main__":
   unittest.main()

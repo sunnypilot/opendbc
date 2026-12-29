@@ -89,7 +89,10 @@ class CarInterface(CarInterfaceBase):
 
     else:
       # Shared configuration for non CAN-FD cars
-      ret.alphaLongitudinalAvailable = not (ret.flags & (HyundaiFlags.LEGACY | HyundaiFlags.UNSUPPORTED_LONGITUDINAL))
+      # Legacy cars are not generally verified for longitudinal; the Ceed PHEV is
+      # being validated individually (radar disable + generated SCC messages)
+      ret.alphaLongitudinalAvailable = not (ret.flags & HyundaiFlags.UNSUPPORTED_LONGITUDINAL) and \
+                                       (not (ret.flags & HyundaiFlags.LEGACY) or candidate == CAR.KIA_CEED_PHEV)
       if 0x58b in fingerprint[0]:
         ret.flags |= HyundaiFlags.HAS_BSM.value
 

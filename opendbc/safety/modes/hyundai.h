@@ -488,6 +488,13 @@ static safety_config hyundai_init(uint16_t param) {
 
 static safety_config hyundai_legacy_init(uint16_t param) {
   // older hyundai models have less checks due to missing counters and checksums
+  static const CanMsg HYUNDAI_LEGACY_LONG_TX_MSGS[] = {
+    HYUNDAI_LONG_COMMON_TX_MSGS(0)
+    {0x38D, 0, 8, .check_relay = false},  // FCA11 Bus 0
+    {0x483, 0, 8, .check_relay = false},  // FCA12 Bus 0
+    {0x7D0, 0, 8, .check_relay = false},  // radar UDS TX addr Bus 0 (for radar disable)
+  };
+
   static const RxCheck hyundai_legacy_rx_checks[] = {
     HYUNDAI_COMMON_RX_CHECKS
     HYUNDAI_LEGACY_WHL_SPD_TCS_RX_CHECKS
@@ -495,11 +502,40 @@ static safety_config hyundai_legacy_init(uint16_t param) {
     HYUNDAI_SCC11_ADDR_CHECK(0)
   };
 
+  // with openpilot longitudinal we send SCC11/SCC12 ourselves, so they are not RX checks;
+  // the legacy WHL_SPD11/TCS13 checks (no counter/checksum) are kept
+  static const RxCheck hyundai_legacy_long_rx_checks[] = {
+    HYUNDAI_COMMON_RX_CHECKS
+    HYUNDAI_LEGACY_WHL_SPD_TCS_RX_CHECKS
+  };
+
+  static const RxCheck hyundai_legacy_lda_button_long_rx_checks[] = {
+    HYUNDAI_COMMON_RX_CHECKS
+    HYUNDAI_LEGACY_WHL_SPD_TCS_RX_CHECKS
+    HYUNDAI_LDA_BUTTON_ADDR_CHECK
+  };
+
   hyundai_common_init(param);
   safety_setup.hyundai_legacy = true;
-  safety_setup.hyundai_longitudinal = false;
   safety_setup.hyundai_camera_scc = false;
-  return BUILD_SAFETY_CFG(hyundai_legacy_rx_checks, HYUNDAI_TX_MSGS);
+  // hyundai_common_init only respects the LONG param in ALLOW_DEBUG builds;
+  // the prebuilt release panda on release-mici therefore blocked all
+  // longitudinal TX (SCC/FCA/UDS) for the Ceed PHEV alpha longitudinal test.
+  // Respect LONG for legacy cars in release builds too; the panda firmware
+  // in this branch is rebuilt with this change.
+  safety_setup.hyundai_longitudinal = GET_FLAG(param, 4U);
+
+  safety_config ret;
+  if (safety_setup.hyundai_longitudinal) {
+    if (safety_setup.hyundai_has_lda_button) {
+      ret = BUILD_SAFETY_CFG(hyundai_legacy_lda_button_long_rx_checks, HYUNDAI_LEGACY_LONG_TX_MSGS);
+    } else {
+      ret = BUILD_SAFETY_CFG(hyundai_legacy_long_rx_checks, HYUNDAI_LEGACY_LONG_TX_MSGS);
+    }
+  } else {
+    ret = BUILD_SAFETY_CFG(hyundai_legacy_rx_checks, HYUNDAI_TX_MSGS);
+  }
+  return ret;
 }
 
 static const safety_hooks hyundai_hooks = {

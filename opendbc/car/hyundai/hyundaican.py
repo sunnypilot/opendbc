@@ -188,7 +188,9 @@ def create_acc_commands(packer, enabled, accel, upper_jerk, idx, lead_data: Lead
 
   def get_fca11_values():
     return {
-      "CR_FCA_Alive": idx % 0xF,
+      # the Ceed PHEV packs the alive counter into the low nibble of the last
+      # byte (see calculate_fca11_checksum), so the DBC alive field stays 0
+      "CR_FCA_Alive": 0 if CP.carFingerprint == CAR.KIA_CEED_PHEV else idx % 0xF,
       "PAINT1_Status": 1,
       "FCA_DrvSetStatus": 1,
       "FCA_Status": 1,
@@ -196,7 +198,16 @@ def create_acc_commands(packer, enabled, accel, upper_jerk, idx, lead_data: Lead
 
   def calculate_fca11_checksum(values):
     fca11_dat = packer.make_can_msg("FCA11", 0, values)[1]
-    values["CR_FCA_ChkSum"] = hyundai_checksum(fca11_dat[:7])
+    if CP.carFingerprint == CAR.KIA_CEED_PHEV:
+      # alternate definition verified on stock FCA11 from a Ceed PHEV route:
+      # last byte is (nibble-sum checksum << 4) | alive counter (0-14), where
+      # the checksum makes the nibble sum of all 8 bytes a multiple of 16,
+      # same scheme as SCC12 CR_VSM_ChkSum/CR_VSM_Alive
+      counter = idx % 0xF
+      checksum = (0x10 - (sum(sum(divmod(i, 16)) for i in fca11_dat[:7]) + counter) % 0x10) % 0x10
+      values["CR_FCA_ChkSum"] = (checksum << 4) | counter
+    else:
+      values["CR_FCA_ChkSum"] = hyundai_checksum(fca11_dat[:7])
     return values
 
   scc11_values = get_scc11_values()
