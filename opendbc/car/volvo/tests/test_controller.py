@@ -138,7 +138,6 @@ class TestVolvoController(unittest.TestCase):
     cc.own = True
     cc.tpl_fsm3 = {"data": dict(cs.stock_FSM3), "type": {**cs.stock_FSM3, "FrameKind": 0}}
     cc.tpl_fsm4 = {"Byte_0": 0x55, "ACC_BrakeRequest": 0, "ACC_BrakeTarget": 13332, "Byte_5_b7": 1}
-    cc.tpl_fsm0 = {0: {"Byte_0": 0, "ACC_AbortCode": 0, "ACC_Enabled": 1}}
     sends = run(cc, control(long_active=True, accel=-0.15), cs, 0)
     fsm3 = next(s[1] for s in sends if s[0] == 0x270)
     assert cc.stopping and fsm3[2] & 0x3 == 0  # BRAKE

@@ -2,6 +2,7 @@ import math
 import unittest
 from types import SimpleNamespace
 
+from opendbc.can import CANParser
 from opendbc.car import Bus, DT_CTRL
 from opendbc.car.volvo.interface import CarInterface
 from opendbc.car.volvo.values import CAR
@@ -247,13 +248,19 @@ class TestVolvoCameraRules(unittest.TestCase):
       cc._ownership(CC, CS)
     assert cc.stopping and cc.holding and cc.standstill
 
-  def test_lead_icon_follows_op_not_the_template(self):
-    # Templates kept from different moments flickered the lead icon on the dash
+  def test_fsm0_is_the_live_frame_with_the_acc_engaged(self):
+    # Recorded standby frames, before and after the camera changes mode (Byte_0 00/10 -> 05/15) with OP owning the ECM:
+    # the car must keep getting both alternating frames, or it flags the camera 1 s later
     cc = owner()
     cc.own = True
-    cc.tpl_fsm0 = {0x10: {"Byte_0": 0x10, "ACC_FrontCar": 0}, 0x15: {"Byte_0": 0x15, "ACC_FrontCar": 1}}
-    for lead in (True, False):
-      assert {cc._fsm0({"Byte_0": b}, lead)["ACC_FrontCar"] for b in (0x10, 0x15, 0x00)} == {int(lead)}
+    parser = CANParser("volvo_v60_2015_pt", [("FSM0", 100)], 2)
+    for i, h in enumerate(("0063820091955f80", "1063820091955ffa", "05e3820091955f00", "15e3820091955f7a", "15e3820491955f7a")):
+      stock = bytes.fromhex(h)
+      parser.update([(i * 10_000_000, [(0x51, stock, 2)])])
+      for lead in (True, False):
+        out = volvocan.create_fsm0(cc.packer, cc._fsm0(dict(parser.vl["FSM0"]), lead), True)[1]
+        assert out[2] == 0x86 | lead and out[3] == 0  # ACC engaged, OP's lead, no abort code
+        assert out[:2] == stock[:2] and out[4:] == stock[4:]
 
 
 if __name__ == "__main__":
