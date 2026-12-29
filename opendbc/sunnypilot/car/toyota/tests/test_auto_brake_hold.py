@@ -21,24 +21,25 @@ def make_car_params_sp(enabled: bool = True) -> structs.CarParamsSP:
 
 class FakeCarState:
   def __init__(self, stopped=True, cruise_enabled=False, cruise_available=True, gas_pressed=False,
-               gear=GearShifter.drive, brake_pressed=False):
+               gear=GearShifter.drive, brake_pressed=False, acc_faulted=False):
     self.out = structs.CarState()
-    speed = 0.0 if stopped else 2.0
-    self.out.wheelSpeeds.fl = self.out.wheelSpeeds.fr = self.out.wheelSpeeds.rl = self.out.wheelSpeeds.rr = speed
+    # Toyota carstate sets standstill from the raw wheel speeds; wheelSpeeds is left unused
+    self.out.standstill = stopped
     self.out.cruiseState.enabled = cruise_enabled
     self.out.cruiseState.available = cruise_available
     self.out.gasPressed = gas_pressed
     self.out.gearShifter = gear
     self.out.brakePressed = brake_pressed
+    self.out.accFaulted = acc_faulted
 
 
 class TestAutoBrakeHoldController(unittest.TestCase):
   def _make(self):
     return AutoBrakeHoldCarController(structs.CarParams(), make_car_params_sp())
 
-  def _settle(self, ctrl, start_frame=0, **kwargs):
-    cs = FakeCarState(brake_pressed=False, **kwargs)
-    for _ in range(start_frame, start_frame + SETTLE_FRAMES):
+  def _settle(self, ctrl, **kwargs):
+    cs = FakeCarState(brake_pressed=True, **kwargs)
+    for _ in range(SETTLE_FRAMES):
       ctrl.update(cs)
     return cs
 
@@ -61,11 +62,12 @@ class TestAutoBrakeHoldController(unittest.TestCase):
       ("long active", {}, {"long_active": True}),
       ("cruise on long active", dict(cruise_enabled=True), {"long_active": True}),
       ("cancel", {}, {"cancel_requested": True}),
+      ("acc faulted", dict(acc_faulted=True), {}),
     ]
     for name, state_kwargs, update_kwargs in cases:
       with self.subTest(case=name):
         ctrl = self._make()
-        cs = FakeCarState(brake_pressed=False, **state_kwargs)
+        cs = FakeCarState(brake_pressed=True, **state_kwargs)
         for _ in range(SETTLE_FRAMES + 10):
           ctrl.update(cs, **update_kwargs)
         self.assertFalse(ctrl.active)
@@ -73,29 +75,63 @@ class TestAutoBrakeHoldController(unittest.TestCase):
   def test_hold_allowed_with_cruise_on_and_long_off(self):
     ctrl = self._make()
     cs = self._settle(ctrl, cruise_enabled=True)
-    self.assertTrue(ctrl.update(cs))
+    self.assertTrue(ctrl.active)
+    cs.out.brakePressed = False
     for _ in range(10):
       self.assertTrue(ctrl.update(cs))
     self.assertFalse(ctrl.update(cs, long_active=True))
     self.assertFalse(ctrl.active)
 
-  def test_uses_local_wheel_stop_not_global_standstill(self):
+  def test_requires_standstill_and_brake_to_engage(self):
     ctrl = self._make()
-    moving = FakeCarState(stopped=False, brake_pressed=False)
-    moving.out.standstill = True
+    moving = FakeCarState(stopped=False, brake_pressed=True)
     for _ in range(SETTLE_FRAMES + 10):
       ctrl.update(moving)
     self.assertFalse(ctrl.active)
 
-    stopped = FakeCarState(stopped=True, brake_pressed=False)
-    stopped.out.standstill = False
-    for _ in range(SETTLE_FRAMES):
-      ctrl.update(stopped)
+    no_brake = FakeCarState(stopped=True, brake_pressed=False)
+    for _ in range(SETTLE_FRAMES + 10):
+      ctrl.update(no_brake)
+    self.assertFalse(ctrl.active)
+
+    ctrl = self._make()
+    cs = self._settle(ctrl)
     self.assertTrue(ctrl.active)
+    cs.out.brakePressed = False
+    for _ in range(10):
+      ctrl.update(cs)
+    self.assertTrue(ctrl.active)
+
+  def test_releases_and_resets_when_wheels_move(self):
+    ctrl = self._make()
+    cs = self._settle(ctrl)
+    cs.out.brakePressed = False
+    self.assertTrue(ctrl.update(cs))
+    cs.out.standstill = False
+    self.assertFalse(ctrl.update(cs))
+    self.assertEqual(ctrl.phase, HoldPhase.IDLE)
+    cs.out.standstill = True
+    for _ in range(SETTLE_FRAMES):
+      self.assertFalse(ctrl.update(cs))
 
   def test_settles_after_wheels_stop_before_holding(self):
     ctrl = self._make()
-    cs = FakeCarState(brake_pressed=False)
+    cs = FakeCarState(brake_pressed=True)
+    for _ in range(SETTLE_FRAMES - 1):
+      ctrl.update(cs)
+      self.assertFalse(ctrl.active)
+    self.assertTrue(ctrl.update(cs))
+
+  def test_brake_release_restarts_settle(self):
+    ctrl = self._make()
+    cs = FakeCarState(brake_pressed=True)
+    for _ in range(SETTLE_FRAMES - 1):
+      ctrl.update(cs)
+    cs.out.brakePressed = False
+    for _ in range(SETTLE_FRAMES):
+      ctrl.update(cs)
+    self.assertFalse(ctrl.active)
+    cs.out.brakePressed = True
     for _ in range(SETTLE_FRAMES - 1):
       ctrl.update(cs)
       self.assertFalse(ctrl.active)
@@ -120,6 +156,7 @@ class TestAutoBrakeHoldController(unittest.TestCase):
   def test_fresh_brake_press_releases_for_rest_of_stop(self):
     ctrl = self._make()
     cs = self._settle(ctrl)
+    cs.out.brakePressed = False
     self.assertTrue(ctrl.update(cs))
 
     cs.out.brakePressed = True
@@ -144,6 +181,7 @@ class TestAutoBrakeHoldController(unittest.TestCase):
   def test_gas_cruise_main_gear_change_movement_and_cancel_release_hold(self):
     cases = [
       ("gas", dict(gas_pressed=True), {}),
+      ("acc faulted", dict(acc_faulted=True), {}),
       ("cruise on long active", dict(cruise_enabled=True), {"long_active": True}),
       ("main off", dict(cruise_available=False), {}),
       ("moving", dict(stopped=False), {}),
@@ -158,7 +196,9 @@ class TestAutoBrakeHoldController(unittest.TestCase):
       with self.subTest(case=name):
         ctrl = self._make()
         cs = self._settle(ctrl)
+        cs.out.brakePressed = False
         self.assertTrue(ctrl.update(cs))
+        self.assertTrue(ctrl.active)
 
         cs = FakeCarState(brake_pressed=False, **state_kwargs)
         self.assertFalse(ctrl.update(cs, **update_kwargs))
@@ -181,8 +221,9 @@ class FakeIntegrationCarState:
     self.out.steeringAngleDeg = 0.0
     self.out.steeringAngleOffsetDeg = 0.0
     self.out.gasPressed = False
-    self.out.brakePressed = False
+    self.out.brakePressed = True
     self.out.gearShifter = GearShifter.drive
+    self.out.accFaulted = False
     self.out.cruiseState.available = True
     self.out.cruiseState.enabled = False
     self.out.cruiseState.standstill = False
@@ -273,6 +314,26 @@ class TestToyotaAutoHoldCarControllerOutput(unittest.TestCase):
     self.assertEqual(last["PERMIT_BRAKING"], 1)
     self.assertEqual(last["RELEASE_STANDSTILL"], 0)
     self.assertEqual(last["CANCEL_REQ"], 0)
+
+  def test_hold_releases_when_car_starts_moving(self):
+    cs = FakeIntegrationCarState()
+    last = None
+    for _ in range(SETTLE_FRAMES + 20):
+      decoded = self._update(cs)
+      if decoded is not None:
+        last = decoded
+    self.assertAlmostEqual(last["ACCEL_CMD"], AUTO_HOLD_ACCEL, places=3)
+
+    cs.out.brakePressed = False
+    cs.out.standstill = False
+    released = None
+    for _ in range(6):
+      decoded = self._update(cs)
+      if decoded is not None:
+        released = decoded
+    self.assertIsNotNone(released)
+    self.assertAlmostEqual(released["ACCEL_CMD"], 0.0, places=3)
+    self.assertEqual(released["RELEASE_STANDSTILL"], 1)
 
 
 if __name__ == "__main__":

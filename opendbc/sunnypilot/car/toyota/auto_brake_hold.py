@@ -12,9 +12,8 @@ from opendbc.sunnypilot.car.toyota.values import ToyotaFlagsSP
 
 GearShifter = structs.CarState.GearShifter
 
-WHEEL_STOP_EPS = 1e-3  # m/s, same zero-speed boundary as panda
 DISALLOWED_GEARS = (GearShifter.park, GearShifter.reverse, GearShifter.neutral)
-SETTLE_FRAMES = 50  # 0.5 s at 100 Hz to let the body settle after the wheels stop
+SETTLE_FRAMES = 50  # 0.5 s at 100 Hz of brake-pressed standstill before holding
 AUTO_HOLD_ACCEL = -1.0  # m/s^2, the standstill request accepted by the PCM and safety
 
 
@@ -48,11 +47,6 @@ class AutoBrakeHoldCarController(AutoBrakeHold):
   def active(self):
     return self.phase == HoldPhase.HOLDING
 
-  @staticmethod
-  def _wheels_stopped(CS: structs.CarState) -> bool:
-    ws = CS.out.wheelSpeeds
-    return max(abs(ws.fl), abs(ws.fr), abs(ws.rl), abs(ws.rr)) <= WHEEL_STOP_EPS
-
   def _reset(self):
     self.phase = HoldPhase.IDLE
     self._settle_frames = 0
@@ -63,10 +57,11 @@ class AutoBrakeHoldCarController(AutoBrakeHold):
       self._reset()
       return False
 
-    stopped = self._wheels_stopped(CS)
+    stopped = CS.out.standstill  # Toyota carstate sets this from the raw wheel speeds
     gear_allowed = CS.out.gearShifter not in DISALLOWED_GEARS
     hold_allowed = (stopped and gear_allowed and CS.out.cruiseState.available and
-                    not CS.out.gasPressed and not long_active and not cancel_requested)
+                    not CS.out.gasPressed and not long_active and not cancel_requested and
+                    not CS.out.accFaulted)
 
     if not hold_allowed:
       self._reset()
@@ -81,7 +76,10 @@ class AutoBrakeHoldCarController(AutoBrakeHold):
       if self.phase == HoldPhase.IDLE:
         self.phase = HoldPhase.SETTLING
         self._settle_frames = 0
-      self._settle_frames += 1
+      if CS.out.brakePressed:
+        self._settle_frames += 1
+      else:
+        self._settle_frames = 0
       if self._settle_frames >= SETTLE_FRAMES:
         self.phase = HoldPhase.HOLDING
         self._hold_gear = CS.out.gearShifter
