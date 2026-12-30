@@ -186,8 +186,8 @@ class AdasDrvInterceptorCarController:
       self.adas_drv_hud_counter = counter
 
     hud_fresh = self.frame - self.adas_drv_hud_frame < HUD_TIMEOUT_FRAMES
-    if hud_fresh and hud.get("LFA_ICON", 0) != 0:
-      self.adas_drv_lfa_on = True
+    if hud_fresh:
+      self.adas_drv_lfa_on = hud.get("LFA_ICON", 0) != 0
 
     return hud_fresh and not self.adas_drv_lfa_on and (self.frame + 1) % LFA_PRESS_PERIOD < LFA_PRESS_FRAMES
 
