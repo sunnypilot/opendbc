@@ -177,11 +177,21 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
       profile_alpha = filter_profiles.get(self._turn_personality, filter_profiles[0])
       lat_scale = lat_scale_profiles.get(self._turn_personality, 1.00)
 
-      self.angle_filter.update_alpha(float(np.interp(CS.out.vEgo, [5, 10, 20], profile_alpha)))
+      # Asymmetric smoothing: gradual turn-in vs. smooth unwinding
+      is_entering = abs(desired_angle) > abs(CS.out.steeringAngleDeg)
+      base_alpha = float(np.interp(CS.out.vEgo, [5, 10, 20], profile_alpha))
+      active_alpha = base_alpha * 1.15 if is_entering else base_alpha * 1.35
+      self.angle_filter.update_alpha(float(np.clip(active_alpha, 0.0, 1.0)))
       desired_angle = self.angle_filter.update(desired_angle)
 
+      # Progressive ramp-up: 1.0x near center, scaling smoothly into deeper turns
       if lat_scale > 1.0:
-        desired_angle = float(np.clip(desired_angle * lat_scale, -self.params.ANGLE_LIMITS.STEER_ANGLE_MAX, self.params.ANGLE_LIMITS.STEER_ANGLE_MAX))
+        prog_scale = float(np.interp(abs(desired_angle), [0, 15, 60], [1.0, 1.0, lat_scale]))
+        desired_angle = float(np.clip(
+          desired_angle * prog_scale,
+          -self.params.ANGLE_LIMITS.STEER_ANGLE_MAX,
+          self.params.ANGLE_LIMITS.STEER_ANGLE_MAX,
+        ))
 
       apply_angle = apply_steer_angle_limits_vm(desired_angle, self.apply_angle_last, v_ego_raw, CS.out.steeringAngleDeg, CC.latActive, self.params, self.VM)
 
