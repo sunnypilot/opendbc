@@ -63,7 +63,7 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
     CcncCarController.__init__(self, CP, CP_SP)
     EsccCarController.__init__(self, CP, CP_SP)
     MadsCarController.__init__(self)
-    LeadDataCarController.__init__(self, CP)
+    LeadDataCarController.__init__(self, CP, CP_SP)
     LongitudinalController.__init__(self, CP, CP_SP)
     IntelligentCruiseButtonManagementInterface.__init__(self, CP, CP_SP)
     AdasDrvInterceptorCarController.__init__(self, CP_SP)
@@ -80,7 +80,7 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
 
   def update(self, CC, CC_SP, CS, now_nanos):
     EsccCarController.update_escc(self, CS)
-    LeadDataCarController.update_lead_data(self, CC_SP)
+    LeadDataCarController.update_lead_data(self, CC_SP, CS.out.vEgo, CC)
     MadsCarController.update_mads(self, self.CP, CC, CC_SP, self.frame)
     if self.frame % 5 == 0:
       LongitudinalController.update_longitudinal(self, CC, CS)
@@ -112,7 +112,7 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
     # *** common hyundai stuff ***
 
     # tester present - w/ no response (keeps relevant ECU disabled)
-    if self.frame % 100 == 0 and not ((self.CP.flags & HyundaiFlags.CANFD_CAMERA_SCC) or self.ESCC.enabled) and \
+    if self.frame % 100 == 0 and not ((self.CP.flags & HyundaiFlags.CANFD_CAMERA_SCC) or self.ESCC.enabled or self.adas_drv_interceptor) and \
             self.CP.openpilotLongitudinalControl:
       # for longitudinal control, either radar or ADAS driving ECU
       addr, bus = 0x7d0, self.CAN.ECAN if self.CP.flags & HyundaiFlags.CANFD else 0
@@ -218,7 +218,7 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
                                                         self.CP.flags & HyundaiFlags.CANFD_LKA_STEER_MSG_ALT))
 
     # LFA and HDA icons
-    if self.frame % 5 == 0 and (not lka_steering or lka_steering_long) and not self.ccnc_lfa_steering:
+    if self.frame % 5 == 0 and (not lka_steering or lka_steering_long) and not (self.ccnc_lfa_steering or self.adas_drv_interceptor):
       can_sends.append(hyundaicanfd.create_lfahda_cluster(self.packer, self.CAN, CC.enabled, self.lfa_icon))
 
     # blinkers
@@ -227,7 +227,8 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
 
     if self.CP.openpilotLongitudinalControl:
       if lka_steering:
-        can_sends.extend(hyundaicanfd.create_adrv_messages(self.packer, self.CAN, self.frame))
+        if not self.adas_drv_interceptor:
+          can_sends.extend(hyundaicanfd.create_adrv_messages(self.packer, self.CAN, self.frame))
       elif not self.ccnc_lfa_steering:
         can_sends.extend(hyundaicanfd.create_fca_warning_light(self.packer, self.CAN, self.frame))
       if self.frame % 2 == 0:
