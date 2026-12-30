@@ -46,11 +46,11 @@ def get_baseline_safety_cp():
   return CarInterface.get_non_essential_params(ANGLE_SAFETY_BASELINE_MODEL)
 
 
-def compute_torque_reduction_gain(steering_torque, v_ego, lat_active, last_gain):
+def compute_torque_reduction_gain(steering_torque, v_ego, lat_active, last_gain, override_floor=0.30):
   if lat_active:
     ceiling = np.interp(v_ego, [0.5, 1.5], [1.0, 0.85])
     shelf = np.interp(v_ego, [2, 11], [0.45, 0.6])
-    floor = np.interp(v_ego, [2, 22], [0.1, 0.3])
+    floor = np.interp(v_ego, [2, 22], [min(0.1, override_floor), override_floor])
     bp1 = np.interp(v_ego, [2, 11], [75, 125])
     bp2 = np.interp(v_ego, [2, 11], [125, 150])
     bp3 = np.interp(v_ego, [2, 11], [175, 275])
@@ -156,23 +156,43 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
       v_ego_raw = CS.out.vEgoRaw
       desired_angle = float(np.clip(actuators.steeringAngleDeg, -self.params.ANGLE_LIMITS.STEER_ANGLE_MAX, self.params.ANGLE_LIMITS.STEER_ANGLE_MAX))
 
+      if not hasattr(self, '_unwind_rate_last'):
+        self._unwind_rate_last = 0.0
+        self._prev_steering_pressed = False
+        self._soften_override_step = 0
+
       if self.frame % 20 == 0:
         try:
           raw_val = self._params_reader.get("TurnPersonality")
           self._turn_personality = int(raw_val) if raw_val is not None else 0
         except (TypeError, ValueError):
           self._turn_personality = 0
+        try:
+          raw_ov = self._params_reader.get("SoftenLfa2Override")
+          self._soften_override_step = int(raw_ov) if raw_ov is not None else 0
+        except (TypeError, ValueError):
+          self._soften_override_step = 0
 
-      # 0 = Default (stock), 1 = Moderate, 2 = Aggressive
+      # Zero-jump handoff when driver releases wheel after manual assist
+      if self._prev_steering_pressed and not CS.out.steeringPressed and CC.latActive:
+        clipped_actual = float(np.clip(CS.out.steeringAngleDeg, -self.params.ANGLE_LIMITS.STEER_ANGLE_MAX, self.params.ANGLE_LIMITS.STEER_ANGLE_MAX))
+        self.apply_angle_last = clipped_actual
+        self.angle_filter.x = clipped_actual
+        self._unwind_rate_last = 0.0
+      self._prev_steering_pressed = bool(CS.out.steeringPressed)
+
+      # 0 = Flat Center (stock), 1 = Standard Curve, 2 = Balanced Curve, 3 = Aggressive Curve
       filter_profiles = {
         0: [0.20, 0.10, 0.0],
-        1: [0.12, 0.06, 0.0],
-        2: [0.06, 0.03, 0.0],
+        1: [0.20, 0.10, 0.0],
+        2: [0.12, 0.06, 0.0],
+        3: [0.06, 0.03, 0.0],
       }
       lat_scale_profiles = {
         0: 1.00,
-        1: 1.15,
-        2: 1.30,
+        1: 1.00,
+        2: 1.15,
+        3: 1.30,
       }
       profile_alpha = filter_profiles.get(self._turn_personality, filter_profiles[0])
       lat_scale = lat_scale_profiles.get(self._turn_personality, 1.00)
@@ -180,7 +200,10 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
       # Asymmetric smoothing: gradual turn-in vs. smooth unwinding
       is_entering = abs(desired_angle) > abs(CS.out.steeringAngleDeg)
       base_alpha = float(np.interp(CS.out.vEgo, [5, 10, 20], profile_alpha))
-      active_alpha = base_alpha * 1.15 if is_entering else base_alpha * 1.35
+      if self._turn_personality == 0:
+        active_alpha = base_alpha
+      else:
+        active_alpha = base_alpha * 1.15 if is_entering else base_alpha * 1.35
       self.angle_filter.update_alpha(float(np.clip(active_alpha, 0.0, 1.0)))
       desired_angle = self.angle_filter.update(desired_angle)
 
@@ -197,6 +220,29 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
           self.params.ANGLE_LIMITS.STEER_ANGLE_MAX,
         ))
 
+      # Jerk-limited, error-bypassed unwind for Curve Assistant (personalities 1..3)
+      is_unwinding = (
+        CC.latActive
+        and self._turn_personality > 0
+        and not CS.out.steeringPressed
+        and abs(self.apply_angle_last) > 5.0
+        and abs(desired_angle) < abs(self.apply_angle_last)
+        and (desired_angle * self.apply_angle_last >= 0.0)
+      )
+      tracking_error = abs(desired_angle - CS.out.steeringAngleDeg)
+      if is_unwinding and tracking_error <= 12.0:
+        # Smoothly limit angular acceleration (jerk) during exit, tapering below 35 deg
+        delta = desired_angle - self.apply_angle_last
+        max_jerk_step = float(np.interp(abs(self.apply_angle_last), [5.0, 35.0, 120.0], [0.04, 0.12, 0.22]))
+        smooth_delta = float(np.clip(delta, self._unwind_rate_last - max_jerk_step, self._unwind_rate_last + max_jerk_step))
+        # Never overshoot past desired_angle
+        if (delta < 0 and smooth_delta < delta) or (delta > 0 and smooth_delta > delta):
+          smooth_delta = delta
+        desired_angle = self.apply_angle_last + smooth_delta
+        self._unwind_rate_last = smooth_delta
+      else:
+        self._unwind_rate_last = desired_angle - self.apply_angle_last
+
       apply_angle = apply_steer_angle_limits_vm(desired_angle, self.apply_angle_last, v_ego_raw, CS.out.steeringAngleDeg, CC.latActive, self.params, self.VM)
 
       # if we are not the baseline model, we use the baseline model for further limits to prevent a panda block since it is hardcoded for baseline model.
@@ -204,7 +250,10 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
       #   apply_angle = apply_steer_angle_limits_vm(apply_angle or desired_angle, self.apply_angle_last, v_ego_raw, CS.out.steeringAngleDeg, CC.latActive,
       #                                             self.params, self.BASELINE_VM)
 
-      apply_torque = compute_torque_reduction_gain(CS.out.steeringTorque, v_ego_raw, CC.latActive, self.apply_torque_last)
+      # 5-step Soften Driver Override (0=Stock 0.30, 1=Firm 0.25, 2=Balanced 0.20, 3=Light 0.16, 4=Soft 0.12)
+      override_floors = {0: 0.30, 1: 0.25, 2: 0.20, 3: 0.16, 4: 0.12}
+      override_floor = override_floors.get(self._soften_override_step, 0.30)
+      apply_torque = compute_torque_reduction_gain(CS.out.steeringTorque, v_ego_raw, CC.latActive, self.apply_torque_last, override_floor=override_floor)
       apply_steer_req = CC.latActive and apply_torque != 0
 
       # Failsafe if we detected we'd violate safety
