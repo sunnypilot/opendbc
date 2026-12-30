@@ -151,7 +151,9 @@ static bool volkswagen_mqb_tx_hook(const CANPacket_t *msg) {
       desired_accel = from_offset(((GET_BYTES_LE(msg, 6, 2) >> 5) & 0x7FFU) * 5U, 7220);
     }
 
-    const bool accel_violation = longitudinal_accel_checks(desired_accel, VOLKSWAGEN_MQB_LONG_LIMITS);
+    // MQB inactive accel is 3.01, but we also need to send 0.0 for gas override
+    const bool accel_override = safety.controls_allowed && (desired_accel == 0);
+    const bool accel_violation = !accel_override && longitudinal_accel_checks(desired_accel, VOLKSWAGEN_MQB_LONG_LIMITS);
     violation = violation || accel_violation;
 
     if (violation) {

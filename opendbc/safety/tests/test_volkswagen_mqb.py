@@ -180,5 +180,22 @@ class TestVolkswagenMqbLongSafety(TestVolkswagenMqbSafetyBase):
         self.assertEqual(send, self._tx(self._acc_07_msg(accel)), (controls_allowed, accel))
         # ensure the optional secondary accel field remains inactive for now
         self.assertEqual(is_inactive_accel, self._tx(self._acc_07_msg(accel, secondary_accel=accel)), (controls_allowed, accel))
+
+  def test_gas_override_zero_accel(self):
+    # Allow 0.0 m/s^2 (and inactive 3.01) while controls_allowed and gas pressed, reject other active accel
+    self._rx(self._user_gas_msg(10))
+    self.assertTrue(self.safety.get_gas_pressed_prev())
+    self.safety.set_controls_allowed(True)
+    for accel, expected in ((0.0, True), (self.INACTIVE_ACCEL, True), (0.5, False), (-0.5, False)):
+      self.assertEqual(expected, self._tx(self._acc_06_msg(accel)), ("engaged+gas ACC_06", accel))
+      self.assertEqual(expected, self._tx(self._acc_07_msg(accel)), ("engaged+gas ACC_07", accel))
+    # Reject 0.0 m/s^2 when controls are not allowed (with gas pressed)
+    self.safety.set_controls_allowed(False)
+    self.assertFalse(self._tx(self._acc_06_msg(0.0)))
+    self.assertFalse(self._tx(self._acc_07_msg(0.0)))
+    self.assertTrue(self._tx(self._acc_06_msg(self.INACTIVE_ACCEL)))
+    self.assertTrue(self._tx(self._acc_07_msg(self.INACTIVE_ACCEL)))
+
+
 if __name__ == "__main__":
   unittest.main()

@@ -2,8 +2,11 @@ import random
 import re
 import unittest
 
+from opendbc.can import CANPacker
+from opendbc.can.dbc import DBC
 from opendbc.car import DT_CTRL
 from opendbc.car.structs import CarParams
+from opendbc.car.volkswagen import mlbcan, mqbcan, pqcan
 from opendbc.car.volkswagen.carcontroller import HCAMitigation
 from opendbc.car.volkswagen.values import CAR, CarControllerParams as CCP, WMI, match_fw_to_car_fuzzy
 from opendbc.car.volkswagen.fingerprints import FW_VERSIONS
@@ -75,3 +78,87 @@ class TestVolkswagenPlatformConfigs(unittest.TestCase):
 
               expected_matches = {platform} if should_match else set()
               assert expected_matches == matches, "Bad match"
+
+
+class TestVolkswagenMQBAccOverride(unittest.TestCase):
+  @staticmethod
+  def _decode_msg(dbc, addr, data):
+    msg = next(m for m in dbc.msgs.values() if m.address == addr)
+    out = {}
+    for sig in msg.sigs.values():
+      raw = sig.get_raw_value(data)
+      if sig.is_signed:
+        raw -= ((raw >> (sig.size - 1)) & 1) << sig.size
+      out[sig.name] = raw * sig.factor + sig.offset
+    return out
+
+  def test_acc_control_and_hud_status_values(self):
+    cases = [
+      ((False, False, False, False), 0),
+      ((True, False, False, False), 2),
+      ((True, False, True, False), 3),
+      ((True, False, False, True), 4),
+      ((True, True, False, True), 6),
+      ((True, True, True, False), 6),
+    ]
+    for args, expected in cases:
+      with self.subTest(args=args):
+        assert mqbcan.acc_control_value(*args) == expected
+        assert mqbcan.acc_hud_status_value(*args) == expected
+        pqcan.acc_control_value(*args)
+        pqcan.acc_hud_status_value(*args)
+        mlbcan.acc_control_value(*args)
+        mlbcan.acc_hud_status_value(*args)
+
+  def test_acc_accel_control_and_hud_override_packing(self):
+    packer = CANPacker("vw_mqb")
+    dbc = DBC("vw_mqb")
+
+    # Gas override: ACC_Status_ACC == 4, 0.0 m/s^2 accel, active StartStopp/jerk/Freilauf
+    acc_06_msg, acc_07_msg = mqbcan.create_acc_accel_control(
+      packer, 0, 2, acc_enabled=False, accel=0.0, acc_control=4,
+      stopping=False, starting=False, esp_hold=False,
+    )
+    acc_06 = self._decode_msg(dbc, acc_06_msg[0], acc_06_msg[1])
+    acc_07 = self._decode_msg(dbc, acc_07_msg[0], acc_07_msg[1])
+    assert acc_06["ACC_Status_ACC"] == 4
+    self.assertAlmostEqual(acc_06["ACC_Sollbeschleunigung_02"], 0.0, places=3)
+    assert acc_06["ACC_StartStopp_Info"] == 1
+    self.assertAlmostEqual(acc_06["ACC_neg_Sollbeschl_Grad_02"], 4.0, places=3)
+    self.assertAlmostEqual(acc_06["ACC_pos_Sollbeschl_Grad_02"], 4.0, places=3)
+    self.assertAlmostEqual(acc_07["ACC_Sollbeschleunigung_02"], 0.0, places=3)
+    assert acc_07["ACC_Freilauf_Info"] == 2
+
+    # Standby: ACC_Status_ACC == 2, neutral 3.01 accel, inactive StartStopp/jerk/Freilauf
+    acc_06_sb, acc_07_sb = mqbcan.create_acc_accel_control(
+      packer, 0, 2, acc_enabled=False, accel=0.0, acc_control=2,
+      stopping=False, starting=False, esp_hold=False,
+    )
+    acc_06_sb_d = self._decode_msg(dbc, acc_06_sb[0], acc_06_sb[1])
+    acc_07_sb_d = self._decode_msg(dbc, acc_07_sb[0], acc_07_sb[1])
+    assert acc_06_sb_d["ACC_Status_ACC"] == 2
+    self.assertAlmostEqual(acc_06_sb_d["ACC_Sollbeschleunigung_02"], 3.01, places=3)
+    assert acc_06_sb_d["ACC_StartStopp_Info"] == 0
+    self.assertAlmostEqual(acc_06_sb_d["ACC_neg_Sollbeschl_Grad_02"], 0.0, places=3)
+    self.assertAlmostEqual(acc_06_sb_d["ACC_pos_Sollbeschl_Grad_02"], 0.0, places=3)
+    assert acc_07_sb_d["ACC_Freilauf_Info"] == 0
+
+    # Active: ACC_Status_ACC == 3, commanded accel, active StartStopp/jerk/Freilauf
+    acc_06_act, acc_07_act = mqbcan.create_acc_accel_control(
+      packer, 0, 2, acc_enabled=True, accel=-0.5, acc_control=3,
+      stopping=False, starting=False, esp_hold=False,
+    )
+    acc_06_act_d = self._decode_msg(dbc, acc_06_act[0], acc_06_act[1])
+    acc_07_act_d = self._decode_msg(dbc, acc_07_act[0], acc_07_act[1])
+    assert acc_06_act_d["ACC_Status_ACC"] == 3
+    self.assertAlmostEqual(acc_06_act_d["ACC_Sollbeschleunigung_02"], -0.5, places=3)
+    assert acc_06_act_d["ACC_StartStopp_Info"] == 1
+    self.assertAlmostEqual(acc_06_act_d["ACC_neg_Sollbeschl_Grad_02"], 4.0, places=3)
+    self.assertAlmostEqual(acc_06_act_d["ACC_pos_Sollbeschl_Grad_02"], 4.0, places=3)
+    self.assertAlmostEqual(acc_07_act_d["ACC_Sollbeschleunigung_02"], -0.5, places=3)
+    assert acc_07_act_d["ACC_Freilauf_Info"] == 2
+
+    # HUD ACC_02 during override: ACC_Status_Anzeige == 4
+    acc_02_msg = mqbcan.create_acc_hud_control(packer, 0, 4, 100.0, 0, 2)
+    acc_02 = self._decode_msg(dbc, acc_02_msg[0], acc_02_msg[1])
+    assert acc_02["ACC_Status_Anzeige"] == 4
