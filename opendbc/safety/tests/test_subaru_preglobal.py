@@ -114,6 +114,7 @@ class TestSubaruPreglobalLongitudinalSafety(TestSubaruPreglobalReversedDriverTor
     self.safety.set_controls_allowed(True)
     for speed in (0., 1., 2., 5., 10., 20., 35.):
       self._reset_speed_measurement(speed * CV.MS_TO_KPH)
+      self.assertAlmostEqual(speed, self.safety.get_vehicle_speed_max(), delta=0.02)
       limit = self._max_gas(self.safety.get_vehicle_speed_max())
       self.assertTrue(self._tx(self._send_gas_msg(limit)), speed)
       self.assertFalse(self._tx(self._send_gas_msg(limit + 1)), speed)
