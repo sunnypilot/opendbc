@@ -5,12 +5,16 @@ from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.volkswagen.values import DBC, CanBus, NetworkLocation, TransmissionType, GearShifter, \
                                                       CarControllerParams, VolkswagenFlags
 
+from opendbc.sunnypilot.car.volkswagen.carstate_ext import CarStateExt
+from opendbc.sunnypilot.car.volkswagen.values import VolkswagenFlagsSP
+
 ButtonType = structs.CarState.ButtonEvent.Type
 
 
-class CarState(CarStateBase):
+class CarState(CarStateBase, CarStateExt):
   def __init__(self, CP, CP_SP):
-    super().__init__(CP, CP_SP)
+    CarStateBase.__init__(self, CP, CP_SP)
+    CarStateExt.__init__(self, CP, CP_SP)
     self.frame = 0
     self.eps_init_complete = False
     self.tsk_recovery_timer = 0
@@ -60,7 +64,9 @@ class CarState(CarStateBase):
     elif self.CP.flags & VolkswagenFlags.MEB:
       return self.update_meb(pt_cp, cam_cp, ext_cp)
     else:
-      return self.update_mqb(pt_cp, cam_cp, ext_cp)
+      ret, ret_sp = self.update_mqb(pt_cp, cam_cp, ext_cp)
+      CarStateExt.update_ext(self, ret, can_parsers)
+      return ret, ret_sp
 
   def update_mqb(self, pt_cp, cam_cp, ext_cp) -> structs.CarState:
     ret = structs.CarState()
@@ -108,7 +114,8 @@ class CarState(CarStateBase):
     ret.stockFcw = bool(ext_cp.vl["ACC_10"]["AWV2_Freigabe"])
     ret.stockAeb = bool(ext_cp.vl["ACC_10"]["ANB_Teilbremsung_Freigabe"]) or bool(ext_cp.vl["ACC_10"]["ANB_Zielbremsung_Freigabe"])
 
-    self.acc_type = ext_cp.vl["ACC_06"]["ACC_Typ"]
+    if not self.CP_SP.flags & VolkswagenFlagsSP.NON_ACC:
+      self.acc_type = ext_cp.vl["ACC_06"]["ACC_Typ"]
     self.esp_hold_confirmation = bool(pt_cp.vl["ESP_21"]["ESP_Haltebestaetigung"])
     acc_limiter_mode = ext_cp.vl["ACC_02"]["ACC_Gesetzte_Zeitluecke"] == 0
     speed_limiter_mode = bool(pt_cp.vl["TSK_06"]["TSK_Limiter_ausgewaehlt"])

@@ -6,9 +6,10 @@ from opendbc.car import Bus, CanBusBase, CarSpecs, DbcDict, PlatformConfig, Plat
 from opendbc.car.lateral import CurvatureSteeringLimits
 from opendbc.can import CANDefine
 from opendbc.car.common.conversions import Conversions as CV
-from opendbc.car.docs_definitions import CarFootnote, CarHarness, CarDocs, CarParts, Column
+from opendbc.car.docs_definitions import CarFootnote, CarHarness, CarDocs, CarParts, Column, SupportType
 from opendbc.car.fw_query_definitions import EcuAddrSubAddr, FwQueryConfig, Request, p16
 from opendbc.car.vin import Vin
+from opendbc.sunnypilot.car.volkswagen.values import VolkswagenFlagsSP
 
 Ecu = structs.CarParams.Ecu
 NetworkLocation = structs.CarParams.NetworkLocation
@@ -586,6 +587,13 @@ class CAR(Platforms):
     wmis={WMI.SKODA},
   )
 
+  # port extensions
+  AUDI_Q3_MK2_NON_ACC = VolkswagenMQBPlatformConfig(
+    [VWCarDocs("Audi Q3 Non-ACC 2023", package="No Adaptive Cruise Control (Non-ACC)", support_type=SupportType.COMMUNITY, support_link="community")],
+    AUDI_Q3_MK2.specs,
+    sp_flags=VolkswagenFlagsSP.NON_ACC,
+  )
+
 
 def match_fw_to_car_fuzzy(live_fw_versions, vin, offline_fw_versions) -> set[str]:
   candidates = set()
@@ -603,7 +611,7 @@ def match_fw_to_car_fuzzy(live_fw_versions, vin, offline_fw_versions) -> set[str
 
   for platform in CAR:
     valid_ecus = set()
-    for ecu in offline_fw_versions[platform]:
+    for ecu in offline_fw_versions.get(platform, {}):
       addr = ecu[1:]
       if ecu[0] not in CHECK_FUZZY_ECUS:
         continue
