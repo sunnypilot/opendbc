@@ -86,6 +86,21 @@ class TestSubaruPreglobalLong(unittest.TestCase):
     self._camera()
     self._camera()
 
+  def test_eyesight_fault_alert_for_preglobal_longitudinal(self):
+    CP = self.CI.CP
+    radar = self.CI.RadarInterface(CP, self.CI.CP_SP)
+    for count, fault in enumerate((0, 1, 0), 1):
+      msg = self._msg("ES_Distance", 2, {"Cruise_Fault": fault})
+      result = radar.update([(count * 50_000_000, [msg])])
+      self.assertIsNotNone(result)
+      self.assertEqual(result.errors.radarFault, bool(fault))
+
+    CP.openpilotLongitudinalControl = False
+    self.assertIsNone(self.CI.RadarInterface(CP, self.CI.CP_SP).rcp)
+    CP.openpilotLongitudinalControl = True
+    CP.flags = 0
+    self.assertIsNone(self.CI.RadarInterface(CP, self.CI.CP_SP).rcp)
+
   def _msg(self, name, bus, values):
     return CanData(*self.packer.make_can_msg(name, bus, values))
 
