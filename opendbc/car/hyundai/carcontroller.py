@@ -180,11 +180,10 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
       self.angle_filter.update_alpha(float(np.interp(CS.out.vEgo, [5, 10, 20], profile_alpha)))
       desired_angle = self.angle_filter.update(desired_angle)
 
+      if lat_scale > 1.0:
+        desired_angle = float(np.clip(desired_angle * lat_scale, -self.params.ANGLE_LIMITS.STEER_ANGLE_MAX, self.params.ANGLE_LIMITS.STEER_ANGLE_MAX))
+
       apply_angle = apply_steer_angle_limits_vm(desired_angle, self.apply_angle_last, v_ego_raw, CS.out.steeringAngleDeg, CC.latActive, self.params, self.VM)
-      if apply_angle is not None and lat_scale > 1.0 and abs(CS.out.steeringAngleDeg) < self.params.ANGLE_LIMITS.STEER_ANGLE_MAX:
-        scaled_angle = float(np.clip(apply_angle * lat_scale, -self.params.ANGLE_LIMITS.STEER_ANGLE_MAX, self.params.ANGLE_LIMITS.STEER_ANGLE_MAX))
-        max_step = self.params.ANGLE_LIMITS.MAX_ANGLE_RATE
-        apply_angle = float(np.clip(scaled_angle, self.apply_angle_last - max_step, self.apply_angle_last + max_step))
 
       # if we are not the baseline model, we use the baseline model for further limits to prevent a panda block since it is hardcoded for baseline model.
       # if self.CP.carFingerprint != ANGLE_SAFETY_BASELINE_MODEL:
