@@ -184,11 +184,15 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
       self.angle_filter.update_alpha(float(np.clip(active_alpha, 0.0, 1.0)))
       desired_angle = self.angle_filter.update(desired_angle)
 
-      # Progressive ramp-up: 1.0x near center, scaling smoothly into deeper turns
+      # Dynamic scaling: adapts automatically to both turn sharpness and vehicle speed
       if lat_scale > 1.0:
-        prog_scale = float(np.interp(abs(desired_angle), [0, 15, 60], [1.0, 1.0, lat_scale]))
+        # 0.0 below 12 deg (straight/gentle), ramps smoothly to 1.0 at 65+ deg
+        angle_factor = float(np.interp(abs(desired_angle), [12, 35, 65], [0.0, 0.5, 1.0]))
+        # Full boost below ~10 mph (4.5 m/s), tapers to 0.0 by ~25 mph (11.2 m/s)
+        speed_factor = float(np.interp(CS.out.vEgo, [4.5, 7.5, 11.2], [1.0, 0.5, 0.0]))
+        dynamic_scale = 1.0 + (lat_scale - 1.0) * angle_factor * speed_factor
         desired_angle = float(np.clip(
-          desired_angle * prog_scale,
+          desired_angle * dynamic_scale,
           -self.params.ANGLE_LIMITS.STEER_ANGLE_MAX,
           self.params.ANGLE_LIMITS.STEER_ANGLE_MAX,
         ))
