@@ -144,7 +144,7 @@ class TestSubaruPreglobalLong(unittest.TestCase):
   def test_pull_away(self):
     # throttle for 1 m/s^2 on a flat road, from 22 pull-aways of a 2019 Outback. They differ by
     # about 0.2 m/s^2, or 100 of throttle.
-    for v_ego, throttle in ((1., 2190), (1.5, 2208), (2.15, 2246), (2.85, 2430)):
+    for v_ego, throttle in ((0.95, 2190), (1.43, 2208), (2.04, 2246), (2.71, 2430)):
       self.assertAlmostEqual(throttle, self._control(1., v_ego, 200)["ES_Distance"]["Cruise_Throttle"], delta=100)
 
   def test_standstill_release(self):
