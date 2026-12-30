@@ -12,7 +12,7 @@ from opendbc.sunnypilot.car.subaru.values_ext import SubaruSafetyFlagsSP
 import opendbc.safety.tests.common as common
 from opendbc.safety.tests.libsafety import libsafety_py
 
-# the stock camera's ES_Brake during eight AEB events, and during its normal ACC braking
+# the stock camera's ES_Brake during ten AEB events, and during its normal ACC braking
 AEB_EVENTS = json.loads((Path(__file__).parent / "subaru_preglobal_aeb_events.json").read_text())
 
 
@@ -114,6 +114,7 @@ class TestSubaruPreglobalLongitudinalSafety(TestSubaruPreglobalReversedDriverTor
     self.safety.set_controls_allowed(True)
     for speed in (0., 1., 2., 5., 10., 20., 35.):
       self._reset_speed_measurement(speed * CV.MS_TO_KPH)
+      self.assertAlmostEqual(speed, self.safety.get_vehicle_speed_max(), delta=0.02)
       limit = self._max_gas(self.safety.get_vehicle_speed_max())
       self.assertTrue(self._tx(self._send_gas_msg(limit)), speed)
       self.assertFalse(self._tx(self._send_gas_msg(limit + 1)), speed)

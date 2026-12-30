@@ -112,7 +112,7 @@ static void subaru_preglobal_rx_hook(const CANPacket_t *msg) {
     safety.vehicle_moving = (GET_BYTES_LE(msg, 0, 4) | GET_BYTES_LE(msg, 4, 4)) != 0U;
 
     uint32_t speed = GET_BYTES_LE(msg, 0, 2) + GET_BYTES_LE(msg, 2, 2) + GET_BYTES_LE(msg, 4, 2) + GET_BYTES_LE(msg, 6, 2);
-    UPDATE_VEHICLE_SPEED((float)speed / 4.0f * 0.0592f * KPH_TO_MS);
+    UPDATE_VEHICLE_SPEED((float)speed / 4.0f * 0.05625f * KPH_TO_MS);
   }
 
   if (msg_matches(msg, MSG_SUBARU_PG_Brake_Pedal, SUBARU_PG_MAIN_BUS)) {
