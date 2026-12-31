@@ -173,11 +173,8 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
         except (TypeError, ValueError):
           self._soften_override_step = 0
 
-      # Zero-jump handoff when driver releases wheel after manual assist
+      # Keep apply_angle_last strictly continuous while latActive; only reset unwind jerk state on release
       if self._prev_steering_pressed and not CS.out.steeringPressed and CC.latActive:
-        clipped_actual = float(np.clip(CS.out.steeringAngleDeg, -self.params.ANGLE_LIMITS.STEER_ANGLE_MAX, self.params.ANGLE_LIMITS.STEER_ANGLE_MAX))
-        self.apply_angle_last = clipped_actual
-        self.angle_filter.x = clipped_actual
         self._unwind_rate_last = 0.0
       self._prev_steering_pressed = bool(CS.out.steeringPressed)
 
@@ -230,20 +227,21 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
         and (desired_angle * self.apply_angle_last >= 0.0)
       )
       tracking_error = abs(desired_angle - CS.out.steeringAngleDeg)
+      prev_apply_angle = self.apply_angle_last
       if is_unwinding and tracking_error <= 12.0:
         # Smoothly limit angular acceleration (jerk) during exit, tapering below 35 deg
         delta = desired_angle - self.apply_angle_last
         max_jerk_step = float(np.interp(abs(self.apply_angle_last), [5.0, 35.0, 120.0], [0.04, 0.12, 0.22]))
         smooth_delta = float(np.clip(delta, self._unwind_rate_last - max_jerk_step, self._unwind_rate_last + max_jerk_step))
-        # Never overshoot past desired_angle
-        if (delta < 0 and smooth_delta < delta) or (delta > 0 and smooth_delta > delta):
-          smooth_delta = delta
+        # Never overshoot past desired_angle or push in the wrong direction
+        if delta < 0:
+          smooth_delta = float(np.clip(smooth_delta, delta, 0.0))
+        else:
+          smooth_delta = float(np.clip(smooth_delta, 0.0, delta))
         desired_angle = self.apply_angle_last + smooth_delta
-        self._unwind_rate_last = smooth_delta
-      else:
-        self._unwind_rate_last = desired_angle - self.apply_angle_last
 
       apply_angle = apply_steer_angle_limits_vm(desired_angle, self.apply_angle_last, v_ego_raw, CS.out.steeringAngleDeg, CC.latActive, self.params, self.VM)
+      self._unwind_rate_last = (apply_angle - prev_apply_angle) if CC.latActive else 0.0
 
       # if we are not the baseline model, we use the baseline model for further limits to prevent a panda block since it is hardcoded for baseline model.
       # if self.CP.carFingerprint != ANGLE_SAFETY_BASELINE_MODEL:
