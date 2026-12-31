@@ -11,6 +11,7 @@ from opendbc.car.hyundai.radar_interface import RadarInterface
 from opendbc.sunnypilot.car.hyundai.escc import ESCC_MSG
 from opendbc.sunnypilot.car.hyundai.lfa_alt import LFA_ALT_MSG, lfa_alt_steering
 from opendbc.sunnypilot.car.hyundai.longitudinal.helpers import get_longitudinal_tune
+from opendbc.sunnypilot.car.hyundai.radar_interface_ext import get_radar_tracks_flags
 from opendbc.sunnypilot.car.hyundai.values import HyundaiFlagsSP, HyundaiSafetyFlagsSP, ANGLE_STEERING_MODEL_BY_CAR, encode_angle_model_id
 
 ButtonType = structs.CarState.ButtonEvent.Type
@@ -240,13 +241,13 @@ class CarInterface(CarInterfaceBase):
         stock_cp.safetyConfigs[-1].safetyParam |= HyundaiSafetyFlags.CAMERA_SCC.value
         stock_cp.radarUnavailable = False
 
-      # camera SCC disables no ECU under long, so CANFD_NO_RADAR_DISABLE does not apply
-      if stock_cp.flags & HyundaiFlags.CANFD_NO_RADAR_DISABLE:
-        stock_cp.alphaLongitudinalAvailable = True
-        if alpha_long:
-          stock_cp.openpilotLongitudinalControl = True
-          stock_cp.pcmCruise = False
-          stock_cp.safetyConfigs[-1].safetyParam |= HyundaiSafetyFlags.LONG.value
+    # camera SCC long disables no ECU, so a radar that refuses the disable does not block it
+    if stock_cp.flags & HyundaiFlags.CANFD_CAMERA_SCC and stock_cp.flags & HyundaiFlags.CANFD_NO_RADAR_DISABLE:
+      stock_cp.alphaLongitudinalAvailable = True
+      stock_cp.openpilotLongitudinalControl = alpha_long
+      stock_cp.pcmCruise = not alpha_long
+      if alpha_long:
+        stock_cp.safetyConfigs[-1].safetyParam |= HyundaiSafetyFlags.LONG.value
 
     if lfa_alt_steering(stock_cp, ret, fingerprint, CAN.CAM):
       ret.flags |= HyundaiFlagsSP.CANFD_LFA_ALT_STEER.value
@@ -285,6 +286,10 @@ class CarInterface(CarInterfaceBase):
       stock_cp.dashcamOnly = True
 
     ret.intelligentCruiseButtonManagementAvailable = not (stock_cp.flags & HyundaiFlags.CANFD_ALT_BUTTONS)
+
+    # after the ccNC camera SCC switch above
+    if stock_cp.flags & HyundaiFlags.CANFD_CAMERA_SCC:
+      ret.flags |= get_radar_tracks_flags(candidate, fingerprint[CAN.ACAN], car_fw)
 
     return ret
 

@@ -8,7 +8,6 @@ from abc import ABC, abstractmethod
 from opendbc.car import DT_CTRL, structs
 from opendbc.car.common.filter_simple import FirstOrderFilter
 from opendbc.car.hyundai.values import HyundaiFlags
-from opendbc.sunnypilot.car.hyundai.values import HyundaiFlagsSP
 
 LEAD_DISTANCE_MAX = 204.6  # m
 LEAD_FILTER_RC = 0.5  # s
@@ -50,6 +49,21 @@ def lead_state(enabled: bool, gas_override: bool, main_cruise_enabled: bool, lea
 
 def distance_bars(enabled: bool, main_cruise_enabled: bool, hud_control) -> int:
   return hud_control.leadDistanceBars if enabled else 4 if main_cruise_enabled else 0
+
+
+def canfd_lead_hud(enabled: bool, gas_override: bool, main_cruise_enabled: bool, hud_control, lead_data: "LeadData") -> dict[str, float]:
+  return {
+    "TARGET_DISTANCE": lead_data.target_distance,
+    "SCC_ObjSta": lead_state(enabled, gas_override, main_cruise_enabled, lead_data),
+    "DISTANCE_SETTING": distance_bars(enabled, main_cruise_enabled, hud_control),
+  }
+
+
+def camera_scc_hud(enabled: bool, lead_data: "LeadData") -> dict[str, float]:
+  return {
+    "ZEROS_6": 0x100,
+    "ObjGap": lead_data.object_gap if enabled and lead_data.lead_visible else 0,
+  }
 
 
 class LeadData(ABC):
@@ -147,10 +161,9 @@ class LeadDataCarController:
   LEAD_HYSTERESIS_FRAMES: int = 50
   LEAD_OFF_FRAMES_CANFD: int = 100
 
-  def __init__(self, CP: structs.CarParams, CP_SP: structs.CarParamsSP):
+  def __init__(self, CP: structs.CarParams):
     self.CP = CP
-    # TODO-SP: all CAN FD cars
-    self.lead_distance_smooth = bool(CP.flags & HyundaiFlags.CANFD and CP_SP.flags & HyundaiFlagsSP.ADAS_ECU_INTERCEPTOR)
+    self.lead_distance_smooth = bool(CP.flags & HyundaiFlags.CANFD)
     self.lead_filter = FirstOrderFilter(LEAD_DISTANCE_MAX, LEAD_FILTER_RC, DT_CTRL, initialized=False)
     self.lead_jump_time = 0.0
     self.lead_off_frames = self.LEAD_OFF_FRAMES_CANFD if self.lead_distance_smooth else self.LEAD_HYSTERESIS_FRAMES
@@ -247,8 +260,6 @@ class LeadDataCarController:
   @property
   def lead_data(self) -> LeadData:
     if self.CP.flags & HyundaiFlags.CANFD:
-      if not self.lead_distance_smooth:
-        return CanFdLeadData(self.object_gap, self.lead_distance, self.lead_rel_speed, self.lead_visible)
       lead_distance = round(self.lead_filter.x, 1) if self.lead_visible else LEAD_DISTANCE_MAX
       return CanFdLeadData(self.object_gap, lead_distance, self.lead_rel_speed, self.lead_visible, self.lead_following,
                            self.target_distance, self.lead_handover.lateral)

@@ -82,3 +82,5 @@ class HyundaiFlagsSP(IntFlag):
   CANFD_ANGLE_STEERING = 2 ** 14
   ADAS_ECU_INTERCEPTOR = 2 ** 15
   ALT_ROUTING = 2 ** 16
+  RADAR_TRACKS = 2 ** 18
+  RADAR_TRACKS_3A5 = 2 ** 19
