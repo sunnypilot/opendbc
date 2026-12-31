@@ -56,6 +56,7 @@ class SubaruSafetyFlags(IntFlag):
   GEN2 = 1
   LONG = 2
   PREGLOBAL_REVERSED_DRIVER_TORQUE = 4
+  PREGLOBAL_LKAS_BUTTON = 8  # Forester: whitelist cam ES_DashStatus for MADS button RX
 
 
 class SubaruFlags(IntFlag):
