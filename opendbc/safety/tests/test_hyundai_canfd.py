@@ -584,6 +584,55 @@ class TestHyundaiCanfdLKASteeringAltAngle(TestHyundaiCanfdAngleSteering):
     pass
 
 
+class TestHyundaiCanfdLFAAltAngleInterceptor(TestHyundaiCanfdLKASteeringAltAngle):
+
+  SAFETY_PARAM_SP = HyundaiSafetyFlagsSP.CANFD_ANGLE_STEERING | HyundaiSafetyFlagsSP.ADAS_DRV_ECU_INTERCEPTOR | \
+                    HyundaiSafetyFlagsSP.CCNC | HyundaiSafetyFlagsSP.CANFD_LFA_ALT_STEER
+
+  TX_MSGS = [[0xCB, 1], [0x110, 0], [0x1CF, 1], [0x1AA, 1], [0x1256, 0], [0x1256, 1], [0x161, 1], [0x162, 1]]
+  SCANNED_ADDRS = [*common.SafetyTest.SCANNED_ADDRS, 0x1256]
+  RELAY_MALFUNCTION_ADDRS = {0: (0x110,)}
+  FWD_BLACKLISTED_ADDRS = {2: [0x110]}
+
+  STEER_MSG = "LFA_ALT"
+  STEER_BUS = 1
+  ANGLE_ACTIVE_SIG = "ADAS_ActvACILvl2Sta"
+
+  STEER_ANGLE_MAX = 175  # deg
+  BASELINE_PANDA_ANGLE_LIMITS = AngleSteeringLimitsVM(175, MAX_ANGLE_RATE=5)
+
+  def test_lkas_alt_standby(self):
+    self.safety.set_controls_allowed(True)
+    for active in range(4):
+      for gain in (0, 0.004, 1):
+        msg = self.packer.make_can_msg_safety("LKAS_ALT", 0, {"LKAS_ANGLE_ACTIVE": active, "ADAS_ACIAnglTqRedcGainVal": gain})
+        self.assertEqual(active == 1 and gain == 0, self._tx(msg), (active, gain))
+
+  def test_lfa_not_sendable(self):
+    for msg in ("LFA", "LFAHDA_CLUSTER"):
+      self.assertFalse(self._tx(self.packer.make_can_msg_safety(msg, 1, {})))
+
+
+class TestHyundaiCanfdLFAAltAngleInterceptorLong(hyundai_common.HyundaiLongitudinalBase, TestHyundaiCanfdLFAAltAngleInterceptor):
+
+  SAFETY_PARAM = HyundaiSafetyFlags.CANFD_LKA_STEER_MSG | HyundaiSafetyFlags.CANFD_LKA_STEER_MSG_ALT | HyundaiSafetyFlags.LONG
+
+  TX_MSGS = [*TestHyundaiCanfdLFAAltAngleInterceptor.TX_MSGS, [0x1A0, 1]]
+  RELAY_MALFUNCTION_ADDRS = {0: (0x110,), 1: (0x1a0,)}
+
+  DISABLED_ECU_UDS_MSG = (0x730, 1)
+  DISABLED_ECU_ACTUATION_MSG = (0x1a0, 1)
+
+  def _accel_msg(self, accel, aeb_req=False, aeb_decel=0):
+    return self.packer.make_can_msg_safety("SCC_CONTROL", 1, {"aReqRaw": accel, "aReqValue": accel})
+
+  def _tx_acc_state_msg(self, enable):
+    return self.packer.make_can_msg_safety("SCC_CONTROL", self.PT_BUS, {"MainMode_ACC": enable})
+
+  def test_tester_present_allowed(self, ecu_disable: bool = True):
+    super().test_tester_present_allowed(ecu_disable=False)
+
+
 CAMERA_SCC_COMBOS = [c for c in ALL_GAS_EV_HYBRID_COMBOS if c["SCC_BUS"] == 2]
 
 
@@ -834,12 +883,12 @@ class TestHyundaiCanfdLFASteeringLongBase(hyundai_common.HyundaiLongitudinalBase
 
   # camera SCC keeps its own ADRV_0x160 (AEB status)
   @property
-  def FWD_BLACKLISTED_ADDRS(self):
+  def FWD_BLACKLISTED_ADDRS(self):  # ty: ignore[incompatible-property-override]
     adrv = [] if self.EXTRA_SAFETY_PARAM & HyundaiSafetyFlags.CAMERA_SCC else [0x160]
     return {2: [0x12a, 0x1e0, 0x1a0, *adrv]}
 
   @property
-  def RELAY_MALFUNCTION_ADDRS(self):
+  def RELAY_MALFUNCTION_ADDRS(self):  # ty: ignore[incompatible-property-override]
     adrv = () if self.EXTRA_SAFETY_PARAM & HyundaiSafetyFlags.CAMERA_SCC else (0x160,)
     return {0: (0x12A, 0x1E0, 0x1a0, *adrv)}  # LFA, LFAHDA_CLUSTER, SCC_CONTROL, ADRV_0x160
 

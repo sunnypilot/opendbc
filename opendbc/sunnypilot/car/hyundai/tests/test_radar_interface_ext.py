@@ -190,6 +190,37 @@ class TestRadarTracks(unittest.TestCase):
         self.assertEqual(RD.tracks, tracks)
         self.assertEqual(bool(RD.CP_SP.flags & HyundaiFlagsSP.RADAR_TRACKS), tracks is not None)
 
+  def test_lka_steering(self):
+    # GV80 79f534ddd71804c0/00000207--d9c251d178/1, Ioniq 5 671dc883648885b0/00000143--d68cead6e8/5
+    frames = {
+      CAR.GENESIS_GV80_2025: (RADAR_TRACKS_3A5, 0x3B0, "8f4a804a24b83007e0e0eccd3fe19fff01000005d0020000", (22.4, -15.3, -0.51)),
+      CAR.HYUNDAI_IONIQ_5: (RADAR_TRACKS_210, 0x214, "70ec51020d0530eb90f1f2de3a00400100000001030110edc421f2fa3a000000", (20.0, -10.45, -13.14)),
+    }
+    for car_name, (tracks, addr, dat, expected) in frames.items():
+      for long, interceptor, detected in ((False, False, True), (True, True, True), (True, False, False)):
+        with self.subTest(car_name=car_name, long=long, interceptor=interceptor):
+          fingerprint = gen_empty_fingerprint()
+          fingerprint[2][0x50] = 16
+          fingerprint[0].update({a: MSG_SIZE[tracks] for a in radar_track_addrs(tracks)})
+          if interceptor:
+            fingerprint[0][0x1258] = 64
+          CarInterface = interfaces[car_name]
+          CP = CarInterface.get_params(car_name, fingerprint, _radar_fw(FW_LEFT), long, False, False)
+          CP.carFw = _radar_fw(FW_LEFT)
+          CP_SP = CarInterface.get_params_sp(CP, car_name, fingerprint, _radar_fw(FW_LEFT), long, False, False)
+          # angle steering has no longitudinal without the interceptor, so the radar stays on
+          detected = detected or not CP.openpilotLongitudinalControl
+          self.assertEqual(detected, bool(CP_SP.flags & HyundaiFlagsSP.RADAR_TRACKS))
+          self.assertEqual(detected, not CP.radarUnavailable)
+          if detected:
+            RD = CarInterface.RadarInterface(CP, CP_SP)
+            packer = CANPacker(tracks.dbc)
+            msgs = [(addr, bytes.fromhex(dat), 0) if a == addr else packer.make_can_msg(f"RADAR_TRACK_{a:x}", 0, {})
+                    for a in radar_track_addrs(tracks)]
+            pt, = RD.update([(1, msgs)]).points
+            for val, exp in zip((pt.dRel, pt.yRel, pt.vRel), expected, strict=True):
+              self.assertAlmostEqual(val, exp, places=2)
+
   @parameterized("car_name, tracks, fw, y_rel", [(CAR.HYUNDAI_TUCSON_4TH_GEN, RADAR_TRACKS_210, FW_RIGHT, 1.5),
                                                   (CAR.HYUNDAI_SONATA_2024, RADAR_TRACKS_3A5, FW_LEFT, -1.5)])
   def test_tracks(self, car_name, tracks, fw, y_rel):

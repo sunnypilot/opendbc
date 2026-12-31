@@ -39,6 +39,8 @@ CANCEL_BUTTON_DELAY_FRAMES = 10
 
 MAX_ANGLE_RATE = 5
 ANGLE_SAFETY_BASELINE_MODEL = "KIA_SPORTAGE_HEV_2026"
+MIN_PRESS_FRAMES = 30
+RELEASE_RECOVERY_FRAMES = 50
 
 
 def get_baseline_safety_cp():
@@ -46,7 +48,7 @@ def get_baseline_safety_cp():
   return CarInterface.get_non_essential_params(ANGLE_SAFETY_BASELINE_MODEL)
 
 
-def compute_torque_reduction_gain(steering_torque, v_ego, lat_active, last_gain):
+def compute_torque_reduction_gain(steering_torque, v_ego, lat_active, last_gain, fast_recovery=False):
   if lat_active:
     ceiling = np.interp(v_ego, [0.5, 1.5], [1.0, 0.85])
     shelf = np.interp(v_ego, [2, 11], [0.45, 0.6])
@@ -59,7 +61,7 @@ def compute_torque_reduction_gain(steering_torque, v_ego, lat_active, last_gain)
 
   else:
     target = 0.0
-  gain = rate_limit(target, last_gain, -0.014, 0.004)
+  gain = rate_limit(target, last_gain, -0.014, 0.012 if fast_recovery else 0.004)
   return round(gain / 0.004) * 0.004
 
 
@@ -128,11 +130,23 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
 
     self.accel_last = 0
     self.apply_torque_last = 0
+    self.press_frames = 0
+    self.release_frames = RELEASE_RECOVERY_FRAMES
     self.car_fingerprint = CP.carFingerprint
     self.last_button_frame = 0
     self.cancel_counter = 0
 
     self.apply_angle_last = 0
+
+  def update_fast_recovery(self, steering_pressed: bool) -> bool:
+    if steering_pressed:
+      self.press_frames += 1
+      self.release_frames = 0 if self.press_frames >= MIN_PRESS_FRAMES else RELEASE_RECOVERY_FRAMES
+      return False
+    fast_recovery = self.release_frames < RELEASE_RECOVERY_FRAMES
+    self.press_frames = 0
+    self.release_frames = min(self.release_frames + 1, RELEASE_RECOVERY_FRAMES)
+    return fast_recovery
 
   def update(self, CC, CC_SP, CS, now_nanos):
     EsccCarController.update_escc(self, CS)
@@ -167,7 +181,8 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
       #   apply_angle = apply_steer_angle_limits_vm(apply_angle or desired_angle, self.apply_angle_last, v_ego_raw, CS.out.steeringAngleDeg, CC.latActive,
       #                                             self.params, self.BASELINE_VM)
 
-      apply_torque = compute_torque_reduction_gain(CS.out.steeringTorque, v_ego_raw, CC.latActive, self.apply_torque_last)
+      apply_torque = compute_torque_reduction_gain(CS.out.steeringTorque, v_ego_raw, CC.latActive, self.apply_torque_last,
+                                                   self.update_fast_recovery(CS.out.steeringPressed))
       apply_steer_req = CC.latActive and apply_torque != 0
 
       # Failsafe if we detected we'd violate safety

@@ -44,6 +44,12 @@ RADAR_TRACKS_PLATFORMS = {
   CAR.KIA_SORENTO_2024,
 }
 
+RADAR_TRACKS_LKA_STEERING_PLATFORMS = {
+  CAR.GENESIS_GV80_2025,
+  CAR.HYUNDAI_IONIQ_5,
+  CAR.HYUNDAI_IONIQ_5_PE,
+}
+
 
 def radar_track_addrs(tracks: RadarTracks) -> range:
   return range(tracks.start_addr, tracks.start_addr + tracks.msg_count)
@@ -53,8 +59,8 @@ def has_radar_tracks(fingerprint: dict[int, int], tracks: RadarTracks) -> bool:
   return all(fingerprint.get(addr) == tracks.msg_size for addr in radar_track_addrs(tracks))
 
 
-def get_radar_tracks_flags(candidate: str, fingerprint: dict[int, int], car_fw) -> int:
-  if candidate not in RADAR_TRACKS_PLATFORMS or not radar_lat_sign(car_fw):
+def get_radar_tracks_flags(candidate: str, platforms: set[CAR], fingerprint: dict[int, int], car_fw) -> int:
+  if candidate not in platforms or not radar_lat_sign(car_fw):
     return 0
   if has_radar_tracks(fingerprint, RADAR_TRACKS_210):
     return HyundaiFlagsSP.RADAR_TRACKS.value

@@ -9,6 +9,7 @@ import unittest
 
 from opendbc.can import CANPacker
 from opendbc.car import gen_empty_fingerprint, structs
+from opendbc.car.hyundai.carcontroller import MIN_PRESS_FRAMES, RELEASE_RECOVERY_FRAMES, CarController, compute_torque_reduction_gain
 from opendbc.car.hyundai.hyundaicanfd import CanBus
 from opendbc.car.hyundai.interface import CarInterface
 from opendbc.car.hyundai.values import CAR
@@ -46,6 +47,17 @@ class TestLfaAlt(unittest.TestCase):
     assert mdps_aci_lv2_for_camera(idle, {"ADAS_ActvACILvl2Sta": 0}) == {"MDPS_ADAS_AciFltSig_Lv2": 4}
     assert mdps_aci_lv2_for_camera(idle, {}) == {"MDPS_ADAS_AciFltSig_Lv2": 4}
     assert mdps_aci_lv2_for_camera({"MDPS_ADASAciActvSta_Lv2": 0, "MDPS_ADAS_AciFltSig_Lv2": 1}, {"ADAS_ActvACILvl2Sta": 1}) == {}
+
+  def test_fast_recovery_after_override(self):
+    CP, CP_SP = get_params((LFA_ALT_MSG, *CCNC))
+    CC = CarInterface(CP, CP_SP).CC
+    assert isinstance(CC, CarController)
+    for press, fast in ((MIN_PRESS_FRAMES - 1, 0), (MIN_PRESS_FRAMES, RELEASE_RECOVERY_FRAMES)):
+      assert not any(CC.update_fast_recovery(True) for _ in range(press))
+      assert sum(CC.update_fast_recovery(False) for _ in range(200)) == fast, press
+
+    slow = compute_torque_reduction_gain(0, 20, True, 0.4)
+    assert compute_torque_reduction_gain(0, 20, True, 0.4, True) - 0.4 > 2 * (slow - 0.4) > 0
 
   def test_sender_passes_safety(self):
     for alpha_long in (False, True):

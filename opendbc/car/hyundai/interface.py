@@ -11,7 +11,7 @@ from opendbc.car.hyundai.radar_interface import RadarInterface
 from opendbc.sunnypilot.car.hyundai.escc import ESCC_MSG
 from opendbc.sunnypilot.car.hyundai.lfa_alt import LFA_ALT_MSG, lfa_alt_steering
 from opendbc.sunnypilot.car.hyundai.longitudinal.helpers import get_longitudinal_tune
-from opendbc.sunnypilot.car.hyundai.radar_interface_ext import get_radar_tracks_flags
+from opendbc.sunnypilot.car.hyundai.radar_interface_ext import RADAR_TRACKS_LKA_STEERING_PLATFORMS, RADAR_TRACKS_PLATFORMS, get_radar_tracks_flags
 from opendbc.sunnypilot.car.hyundai.values import HyundaiFlagsSP, HyundaiSafetyFlagsSP, ANGLE_STEERING_MODEL_BY_CAR, encode_angle_model_id
 
 ButtonType = structs.CarState.ButtonEvent.Type
@@ -218,6 +218,9 @@ class CarInterface(CarInterfaceBase):
         ret.flags |= HyundaiFlagsSP.ADAS_ECU_INTERCEPTOR.value
       elif lka_steering and 0x1258 in fingerprint[CAN.ECAN]:
         ret.flags |= HyundaiFlagsSP.ADAS_ECU_INTERCEPTOR.value | HyundaiFlagsSP.ALT_ROUTING.value
+
+      if ret.flags & HyundaiFlagsSP.ADAS_ECU_INTERCEPTOR and ret.flags & HyundaiFlagsSP.CANFD_ANGLE_STEERING:
+        ret.flags |= HyundaiFlagsSP.CCNC.value
     else:
       # Detect smartMDPS, which bypasses EPS low-speed lockout, allowing sunnypilot to send steering commands down to 0
       if 0x2AA in fingerprint[0]:
@@ -289,7 +292,12 @@ class CarInterface(CarInterfaceBase):
 
     # after the ccNC camera SCC switch above
     if stock_cp.flags & HyundaiFlags.CANFD_CAMERA_SCC:
-      ret.flags |= get_radar_tracks_flags(candidate, fingerprint[CAN.ACAN], car_fw)
+      ret.flags |= get_radar_tracks_flags(candidate, RADAR_TRACKS_PLATFORMS, fingerprint[CAN.ACAN], car_fw)
+    elif lka_steering and (ret.flags & HyundaiFlagsSP.ADAS_ECU_INTERCEPTOR or not stock_cp.openpilotLongitudinalControl):
+      # the radar stops sending tracks once the ADAS Driving ECU is disabled
+      ret.flags |= get_radar_tracks_flags(candidate, RADAR_TRACKS_LKA_STEERING_PLATFORMS, fingerprint[CAN.ACAN], car_fw)
+      if ret.flags & HyundaiFlagsSP.RADAR_TRACKS:
+        stock_cp.radarUnavailable = False
 
     return ret
 
