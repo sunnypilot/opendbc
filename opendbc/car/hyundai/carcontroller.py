@@ -207,7 +207,7 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
       # Dynamic scaling: adapts automatically to both turn sharpness and vehicle speed
       if lat_scale > 1.0:
         # 0.0 below 12 deg (straight/gentle), ramps smoothly to 1.0 at 65+ deg
-        angle_factor = float(np.interp(abs(desired_angle), [12, 35, 65], [0.0, 0.5, 1.0]))
+        angle_factor = float(np.interp(abs(desired_angle), [28, 55, 85], [0.0, 0.5, 1.0]))
         # Full boost below ~10 mph (4.5 m/s), tapers to 0.0 by ~25 mph (11.2 m/s)
         speed_factor = float(np.interp(CS.out.vEgo, [4.5, 7.5, 11.2], [1.0, 0.5, 0.0]))
         dynamic_scale = 1.0 + (lat_scale - 1.0) * angle_factor * speed_factor
@@ -218,18 +218,22 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
         ))
 
       # Jerk-limited, error-bypassed unwind for Curve Assistant (personalities 1..3)
+      # Include a 0.5 deg holdband so tiny model jitters don't kick the rack backwards mid-unwind
       is_unwinding = (
         CC.latActive
         and self._turn_personality > 0
         and not CS.out.steeringPressed
         and abs(self.apply_angle_last) > 5.0
-        and abs(desired_angle) < abs(self.apply_angle_last)
+        and abs(desired_angle) < abs(self.apply_angle_last) + 0.5
         and (desired_angle * self.apply_angle_last >= 0.0)
       )
       tracking_error = abs(desired_angle - CS.out.steeringAngleDeg)
       prev_apply_angle = self.apply_angle_last
       if is_unwinding and tracking_error <= 12.0:
         # Smoothly limit angular acceleration (jerk) during exit, tapering below 35 deg
+        # Clamp tiny reverse jitters to 0 during active unwind
+        if abs(desired_angle) > abs(self.apply_angle_last):
+          desired_angle = self.apply_angle_last
         delta = desired_angle - self.apply_angle_last
         max_jerk_step = float(np.interp(abs(self.apply_angle_last), [5.0, 35.0, 120.0], [0.04, 0.12, 0.22]))
         smooth_delta = float(np.clip(delta, self._unwind_rate_last - max_jerk_step, self._unwind_rate_last + max_jerk_step))
