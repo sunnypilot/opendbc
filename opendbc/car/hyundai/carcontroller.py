@@ -160,6 +160,28 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
         self._unwind_rate_last = 0.0
         self._prev_steering_pressed = False
         self._soften_override_step = 0
+        self._steer_override_prob = 0.0
+        self._proactive_curve_boost = 0.0
+        try:
+          from cereal import messaging
+          self._model_sm = messaging.SubMaster(['modelV2'])
+        except Exception:
+          self._model_sm = None
+
+      if self._model_sm is not None and self.frame % 5 == 0:
+        self._model_sm.update(0)
+        if self._model_sm.updated['modelV2']:
+          m = self._model_sm['modelV2']
+          probs = m.meta.disengagePredictions.steerOverrideProbs
+          raw_ov_p = float(probs[0]) if len(probs) > 0 else 0.0
+          self._steer_override_prob = 0.85 * self._steer_override_prob + 0.15 * raw_ov_p
+          oz = m.orientationRate.z
+          if len(oz) > 20 and CS.out.vEgo > 6.5:
+            peak_curv = max(abs(float(x)) for x in oz[10:21]) / max(CS.out.vEgo, 6.5)
+            raw_curve = float(np.interp(peak_curv, [0.015, 0.045], [0.0, 0.35]))
+          else:
+            raw_curve = 0.0
+          self._proactive_curve_boost = 0.85 * self._proactive_curve_boost + 0.15 * raw_curve
 
       if self.frame % 20 == 0:
         try:
@@ -208,6 +230,8 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
       if lat_scale > 1.0:
         # 0.0 below 12 deg (straight/gentle), ramps smoothly to 1.0 at 65+ deg
         angle_factor = float(np.interp(abs(desired_angle), [28, 55, 85], [0.0, 0.5, 1.0]))
+        if abs(desired_angle) > 8.0 and CS.out.vEgo > 6.5:
+          angle_factor = min(1.0, angle_factor + self._proactive_curve_boost)
         # Full boost below ~10 mph (4.5 m/s), tapers to 0.0 by ~25 mph (11.2 m/s)
         speed_factor = float(np.interp(CS.out.vEgo, [4.5, 7.5, 11.2], [1.0, 0.5, 0.0]))
         dynamic_scale = 1.0 + (lat_scale - 1.0) * angle_factor * speed_factor
@@ -255,6 +279,9 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
       # 5-step Soften Driver Override (0=Stock 0.30, 1=Firm 0.25, 2=Balanced 0.20, 3=Light 0.16, 4=Soft 0.12)
       override_floors = {0: 0.30, 1: 0.25, 2: 0.20, 3: 0.16, 4: 0.12}
       override_floor = override_floors.get(self._soften_override_step, 0.30)
+      # Dynamic pre-softening from modelV2 2s steerOverrideProbs
+      pre_soften = float(np.interp(self._steer_override_prob, [0.35, 0.75], [0.0, 0.06]))
+      override_floor = max(0.10, override_floor - pre_soften)
       apply_torque = compute_torque_reduction_gain(CS.out.steeringTorque, v_ego_raw, CC.latActive, self.apply_torque_last, override_floor=override_floor)
       apply_steer_req = CC.latActive and apply_torque != 0
 
