@@ -15,6 +15,7 @@ class HyundaiSafetyFlagsSP:
   HAS_LDA_BUTTON = 4
   NON_SCC = 8
   CCNC = 16
+  ADAS_DRV_ECU_INTERCEPTOR = 32
   CANFD_LFA_ALT_STEER = 64
   CANFD_ANGLE_STEERING = 128
 
@@ -37,7 +38,8 @@ class HyundaiAngleSteeringModel:
   KIA_SORENTO_HEV_4TH_LFA2 = 8
   GENESIS_GV70_E_2ND_GEN = 9
   HYUNDAI_AZERA_HEV_7TH = 10
-  KIA_CARNIVAL_4TH_GEN = 11
+  GENESIS_GV70_2ND_GEN = 11
+  KIA_CARNIVAL_4TH_GEN = 12
 
 
 # Mapping from CAR platform name → angle steering model ID.
@@ -54,6 +56,7 @@ ANGLE_STEERING_MODEL_BY_CAR: dict[str, int] = {
   "KIA_SORENTO_HEV_4TH_GEN_LFA2":      HyundaiAngleSteeringModel.KIA_SORENTO_HEV_4TH_LFA2,
   "GENESIS_GV70_ELECTRIFIED_2ND_GEN":   HyundaiAngleSteeringModel.GENESIS_GV70_E_2ND_GEN,
   "HYUNDAI_AZERA_HEV_7TH_GEN":         HyundaiAngleSteeringModel.HYUNDAI_AZERA_HEV_7TH,
+  "GENESIS_GV70_2ND_GEN":               HyundaiAngleSteeringModel.GENESIS_GV70_2ND_GEN,
 }
 
 # Platforms that mix torque- and angle-steered model years (e.g. Carnival 2022-24 torque, 2025+ HDA II angle).
@@ -91,5 +94,9 @@ class HyundaiFlagsSP(IntFlag):
   SPEED_LIMIT_AVAILABLE = 2 ** 9  # platforms with speed limit data available
   HAS_LKAS12 = 2 ** 10
   CCNC = 2 ** 11
-  CANFD_LFA_ALT_STEER = 2 ** 13  # angle steering straight to the MDPS on LFA_ALT, no ADAS ECU in between
+  CANFD_LFA_ALT_STEER = 2 ** 13  # angle steering straight to the MDPS on LFA_ALT
   CANFD_ANGLE_STEERING = 2 ** 14
+  ADAS_ECU_INTERCEPTOR = 2 ** 15
+  ALT_ROUTING = 2 ** 16
+  RADAR_TRACKS = 2 ** 18
+  RADAR_TRACKS_3A5 = 2 ** 19

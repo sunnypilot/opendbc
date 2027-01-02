@@ -11,6 +11,7 @@ from opendbc.car.hyundai.radar_interface import RadarInterface
 from opendbc.sunnypilot.car.hyundai.escc import ESCC_MSG
 from opendbc.sunnypilot.car.hyundai.lfa_alt import LFA_ALT_MSG, lfa_alt_steering
 from opendbc.sunnypilot.car.hyundai.longitudinal.helpers import get_longitudinal_tune
+from opendbc.sunnypilot.car.hyundai.radar_interface_ext import RADAR_TRACKS_LKA_STEERING_PLATFORMS, RADAR_TRACKS_PLATFORMS, get_radar_tracks_flags
 from opendbc.sunnypilot.car.hyundai.values import HyundaiFlagsSP, HyundaiSafetyFlagsSP, ANGLE_STEERING_MODEL_BY_CAR, encode_angle_model_id, \
                                                   get_angle_model_id
 
@@ -173,7 +174,8 @@ class CarInterface(CarInterfaceBase):
     CAN = CanBus(None, fingerprint, lka_steering)
 
     if candidate in ANGLE_STEERING_MODEL_BY_CAR or \
-       (stock_cp.flags & HyundaiFlags.CANFD and any(LFA_ALT_MSG in fingerprint[b] for b in (CAN.ECAN, CAN.ACAN, CAN.CAM))):
+       (stock_cp.flags & HyundaiFlags.CANFD and candidate != CAR.HYUNDAI_TUCSON_4TH_GEN and  # its cameras send an empty 0xCB
+        any(LFA_ALT_MSG in fingerprint[b] for b in (CAN.ECAN, CAN.ACAN, CAN.CAM))):
       ret.flags |= HyundaiFlagsSP.CANFD_ANGLE_STEERING.value
 
     if ret.flags & HyundaiFlagsSP.CANFD_ANGLE_STEERING:
@@ -212,6 +214,14 @@ class CarInterface(CarInterfaceBase):
 
       if any(0x161 in fingerprint[b] and 0x162 in fingerprint[b] for b in (CAN.ECAN, CAN.CAM)):
         ret.flags |= HyundaiFlagsSP.CCNC.value
+
+      if lka_steering and 0x1258 in fingerprint[0]:
+        ret.flags |= HyundaiFlagsSP.ADAS_ECU_INTERCEPTOR.value
+      elif lka_steering and 0x1258 in fingerprint[CAN.ECAN]:
+        ret.flags |= HyundaiFlagsSP.ADAS_ECU_INTERCEPTOR.value | HyundaiFlagsSP.ALT_ROUTING.value
+
+      if ret.flags & HyundaiFlagsSP.ADAS_ECU_INTERCEPTOR and ret.flags & HyundaiFlagsSP.CANFD_ANGLE_STEERING:
+        ret.flags |= HyundaiFlagsSP.CCNC.value
     else:
       # Detect smartMDPS, which bypasses EPS low-speed lockout, allowing sunnypilot to send steering commands down to 0
       if 0x2AA in fingerprint[0]:
@@ -226,6 +236,22 @@ class CarInterface(CarInterfaceBase):
 
     if ret.flags & HyundaiFlagsSP.CCNC and not lka_steering:
       ret.safetyParam |= HyundaiSafetyFlagsSP.CCNC
+
+    # angle steering cars are radar SCC for now, 0xCB says nothing about where SCC comes from
+    if ret.flags & HyundaiFlagsSP.CCNC and not lka_steering and not ret.flags & HyundaiFlagsSP.CANFD_ANGLE_STEERING:
+      # the front radar of ccNC cars without HDA II is on a private bus with the camera, which sends SCC
+      if stock_cp.flags & HyundaiFlags.CANFD_RADAR_SCC:
+        stock_cp.flags = (stock_cp.flags & ~HyundaiFlags.CANFD_RADAR_SCC.value) | HyundaiFlags.CANFD_CAMERA_SCC.value
+        stock_cp.safetyConfigs[-1].safetyParam |= HyundaiSafetyFlags.CAMERA_SCC.value
+        stock_cp.radarUnavailable = False
+
+    # camera SCC long disables no ECU, so a radar that refuses the disable does not block it
+    if stock_cp.flags & HyundaiFlags.CANFD_CAMERA_SCC and stock_cp.flags & HyundaiFlags.CANFD_NO_RADAR_DISABLE:
+      stock_cp.alphaLongitudinalAvailable = True
+      stock_cp.openpilotLongitudinalControl = alpha_long
+      stock_cp.pcmCruise = not alpha_long
+      if alpha_long:
+        stock_cp.safetyConfigs[-1].safetyParam |= HyundaiSafetyFlags.LONG.value
 
     if lfa_alt_steering(stock_cp, ret, fingerprint, CAN.CAM):
       ret.flags |= HyundaiFlagsSP.CANFD_LFA_ALT_STEER.value
@@ -242,6 +268,16 @@ class CarInterface(CarInterfaceBase):
         stock_cp.flags |= HyundaiFlags.CANFD_ALT_BUTTONS.value
         stock_cp.safetyConfigs[-1].safetyParam |= HyundaiSafetyFlags.CANFD_ALT_BUTTONS.value
 
+    if ret.flags & HyundaiFlagsSP.ADAS_ECU_INTERCEPTOR:
+      ret.safetyParam |= HyundaiSafetyFlagsSP.ADAS_DRV_ECU_INTERCEPTOR
+      if ret.flags & HyundaiFlagsSP.CCNC:
+        ret.safetyParam |= HyundaiSafetyFlagsSP.CCNC
+      stock_cp.alphaLongitudinalAvailable = True
+      stock_cp.openpilotLongitudinalControl = alpha_long
+      stock_cp.pcmCruise = not alpha_long
+      if alpha_long:
+        stock_cp.safetyConfigs[-1].safetyParam |= HyundaiSafetyFlags.LONG.value
+
     if ret.flags & HyundaiFlagsSP.NON_SCC:
       stock_cp.alphaLongitudinalAvailable = False
       stock_cp.openpilotLongitudinalControl = False
@@ -254,6 +290,15 @@ class CarInterface(CarInterfaceBase):
       stock_cp.dashcamOnly = True
 
     ret.intelligentCruiseButtonManagementAvailable = not (stock_cp.flags & HyundaiFlags.CANFD_ALT_BUTTONS)
+
+    # after the ccNC camera SCC switch above
+    if stock_cp.flags & HyundaiFlags.CANFD_CAMERA_SCC:
+      ret.flags |= get_radar_tracks_flags(candidate, RADAR_TRACKS_PLATFORMS, fingerprint[CAN.ACAN], car_fw)
+    elif lka_steering and (ret.flags & HyundaiFlagsSP.ADAS_ECU_INTERCEPTOR or not stock_cp.openpilotLongitudinalControl):
+      # the radar stops sending tracks once the ADAS Driving ECU is disabled
+      ret.flags |= get_radar_tracks_flags(candidate, RADAR_TRACKS_LKA_STEERING_PLATFORMS, fingerprint[CAN.ACAN], car_fw)
+      if ret.flags & HyundaiFlagsSP.RADAR_TRACKS:
+        stock_cp.radarUnavailable = False
 
     return ret
 
@@ -271,7 +316,7 @@ class CarInterface(CarInterfaceBase):
       communication_control = bytes([uds.SERVICE_TYPE.COMMUNICATION_CONTROL, 0x80 | uds.CONTROL_TYPE.DISABLE_RX_DISABLE_TX, uds.MESSAGE_TYPE.NORMAL])
 
     if CP.openpilotLongitudinalControl and not ((CP.flags & (HyundaiFlags.CANFD_CAMERA_SCC | HyundaiFlags.CAMERA_SCC)) or
-                                                (CP_SP.flags & HyundaiFlagsSP.ENHANCED_SCC)):
+                                                (CP_SP.flags & (HyundaiFlagsSP.ENHANCED_SCC | HyundaiFlagsSP.ADAS_ECU_INTERCEPTOR))):
       addr, bus = 0x7d0, CanBus(CP).ECAN if CP.flags & HyundaiFlags.CANFD else 0
       if CP.flags & HyundaiFlags.CANFD_LKA_STEER_MSG.value:
         addr, bus = 0x730, CanBus(CP).ECAN

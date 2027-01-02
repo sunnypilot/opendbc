@@ -11,10 +11,12 @@ from opendbc.car.hyundai.hyundaicanfd import CanBus
 from opendbc.car.hyundai.values import HyundaiFlags, Buttons, CarControllerParams, CAR
 from opendbc.car.interfaces import CarControllerBase
 
+from opendbc.sunnypilot.car.hyundai.adas_drv_interceptor import AdasDrvInterceptorCarController
 from opendbc.sunnypilot.car.hyundai.ccnc import CcncCarController
 from opendbc.sunnypilot.car.hyundai.escc import EsccCarController
 from opendbc.sunnypilot.car.hyundai.icbm import IntelligentCruiseButtonManagementInterface
 from opendbc.sunnypilot.car.hyundai.lfa_alt import LFA_ALT_ANGLE_LIMITS, create_lfa_alt
+from opendbc.sunnypilot.car.lateral_ext import angle_limit_violation
 from opendbc.sunnypilot.car.hyundai.longitudinal.controller import LongitudinalController
 from opendbc.sunnypilot.car.hyundai.lead_data_ext import LeadDataCarController
 from opendbc.sunnypilot.car.hyundai.mads import MadsCarController
@@ -37,6 +39,8 @@ CANCEL_BUTTON_DELAY_FRAMES = 10
 
 MAX_ANGLE_RATE = 5
 ANGLE_SAFETY_BASELINE_MODEL = "KIA_SPORTAGE_HEV_2026"
+MIN_PRESS_FRAMES = 30
+RELEASE_RECOVERY_FRAMES = 50
 
 
 def get_baseline_safety_cp():
@@ -44,7 +48,7 @@ def get_baseline_safety_cp():
   return CarInterface.get_non_essential_params(ANGLE_SAFETY_BASELINE_MODEL)
 
 
-def compute_torque_reduction_gain(steering_torque, v_ego, lat_active, last_gain):
+def compute_torque_reduction_gain(steering_torque, v_ego, lat_active, last_gain, fast_recovery=False):
   if lat_active:
     ceiling = np.interp(v_ego, [0.5, 1.5], [1.0, 0.85])
     shelf = np.interp(v_ego, [2, 11], [0.45, 0.6])
@@ -57,7 +61,7 @@ def compute_torque_reduction_gain(steering_torque, v_ego, lat_active, last_gain)
 
   else:
     target = 0.0
-  gain = rate_limit(target, last_gain, -0.014, 0.004)
+  gain = rate_limit(target, last_gain, -0.014, 0.012 if fast_recovery else 0.004)
   return round(gain / 0.004) * 0.004
 
 
@@ -101,7 +105,7 @@ def parse_scaled_value(val, scale=10):
 
 
 class CarController(CarControllerBase, CcncCarController, EsccCarController, LeadDataCarController, LongitudinalController, MadsCarController,
-                    IntelligentCruiseButtonManagementInterface):
+                    IntelligentCruiseButtonManagementInterface, AdasDrvInterceptorCarController):
   def __init__(self, dbc_names, CP, CP_SP):
     CarControllerBase.__init__(self, dbc_names, CP, CP_SP)
     CcncCarController.__init__(self, CP, CP_SP)
@@ -110,6 +114,7 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
     LeadDataCarController.__init__(self, CP)
     LongitudinalController.__init__(self, CP, CP_SP)
     IntelligentCruiseButtonManagementInterface.__init__(self, CP, CP_SP)
+    AdasDrvInterceptorCarController.__init__(self, CP_SP)
     self.CAN = CanBus(CP)
     self.params = CarControllerParams(CP)
     if self.lfa_alt_steering:
@@ -125,15 +130,27 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
 
     self.accel_last = 0
     self.apply_torque_last = 0
+    self.press_frames = 0
+    self.release_frames = RELEASE_RECOVERY_FRAMES
     self.car_fingerprint = CP.carFingerprint
     self.last_button_frame = 0
     self.cancel_counter = 0
 
     self.apply_angle_last = 0
 
+  def update_fast_recovery(self, steering_pressed: bool) -> bool:
+    if steering_pressed:
+      self.press_frames += 1
+      self.release_frames = 0 if self.press_frames >= MIN_PRESS_FRAMES else RELEASE_RECOVERY_FRAMES
+      return False
+    fast_recovery = self.release_frames < RELEASE_RECOVERY_FRAMES
+    self.press_frames = 0
+    self.release_frames = min(self.release_frames + 1, RELEASE_RECOVERY_FRAMES)
+    return fast_recovery
+
   def update(self, CC, CC_SP, CS, now_nanos):
     EsccCarController.update_escc(self, CS)
-    LeadDataCarController.update_lead_data(self, CC_SP)
+    LeadDataCarController.update_lead_data(self, CC_SP, CS.out.vEgo, CC)
     MadsCarController.update_mads(self, self.CP, CC, CC_SP, self.frame)
     if self.frame % 5 == 0:
       LongitudinalController.update_longitudinal(self, CC, CS)
@@ -164,11 +181,12 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
       #   apply_angle = apply_steer_angle_limits_vm(apply_angle or desired_angle, self.apply_angle_last, v_ego_raw, CS.out.steeringAngleDeg, CC.latActive,
       #                                             self.params, self.BASELINE_VM)
 
-      apply_torque = compute_torque_reduction_gain(CS.out.steeringTorque, v_ego_raw, CC.latActive, self.apply_torque_last)
+      apply_torque = compute_torque_reduction_gain(CS.out.steeringTorque, v_ego_raw, CC.latActive, self.apply_torque_last,
+                                                   self.update_fast_recovery(CS.out.steeringPressed))
       apply_steer_req = CC.latActive and apply_torque != 0
 
       # Failsafe if we detected we'd violate safety
-      if apply_angle is None:
+      if angle_limit_violation(self.apply_angle_last, v_ego_raw, CC.latActive, self.params, self.VM):
         apply_torque = 0
         apply_angle = CS.out.steeringAngleDeg
         apply_steer_req = False
@@ -195,7 +213,7 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
     # *** common hyundai stuff ***
 
     # tester present - w/ no response (keeps relevant ECU disabled)
-    if self.frame % 100 == 0 and not ((self.CP.flags & HyundaiFlags.CANFD_CAMERA_SCC) or self.ESCC.enabled) and \
+    if self.frame % 100 == 0 and not ((self.CP.flags & HyundaiFlags.CANFD_CAMERA_SCC) or self.ESCC.enabled or self.adas_drv_interceptor) and \
             self.CP.openpilotLongitudinalControl:
       # for longitudinal control, either radar or ADAS driving ECU
       addr, bus = 0x7d0, self.CAN.ECAN if self.CP.flags & HyundaiFlags.CANFD else 0
@@ -291,19 +309,21 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
     lka_steering_long = lka_steering and self.CP.openpilotLongitudinalControl
 
     # steering control
-    if self.lfa_alt_steering:
+    if self.adas_drv_interceptor:
+      can_sends.extend(self.create_adas_drv_interceptor_msgs(CS, CC, apply_steer_req, apply_torque))
+    elif self.lfa_alt_steering:
       can_sends.append(create_lfa_alt(self.packer, self.CAN, apply_steer_req, self.apply_angle_last, apply_torque))
     else:
       can_sends.extend(hyundaicanfd.create_steering_messages(self.packer, self.CP, self.CP_SP, self.CAN, CC.enabled, apply_steer_req, apply_torque,
                                                              self.apply_angle_last, self.lkas_icon))
 
     # prevent LFA from activating on LKA steering cars by sending "no lane lines detected" to ADAS ECU
-    if self.frame % 5 == 0 and lka_steering:
+    if self.frame % 5 == 0 and lka_steering and not self.adas_drv_interceptor:
       can_sends.append(hyundaicanfd.create_suppress_lfa(self.packer, self.CAN, CS.lfa_block_msg,
                                                         self.CP.flags & HyundaiFlags.CANFD_LKA_STEER_MSG_ALT))
 
     # LFA and HDA icons
-    if self.frame % 5 == 0 and (not lka_steering or lka_steering_long) and not self.ccnc_lfa_steering:
+    if self.frame % 5 == 0 and (not lka_steering or lka_steering_long) and not (self.ccnc_lfa_steering or self.adas_drv_interceptor):
       can_sends.append(hyundaicanfd.create_lfahda_cluster(self.packer, self.CAN, CC.enabled, self.lfa_icon))
 
     # blinkers
@@ -312,12 +332,14 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
 
     if self.CP.openpilotLongitudinalControl:
       if lka_steering:
-        can_sends.extend(hyundaicanfd.create_adrv_messages(self.packer, self.CAN, self.frame))
-      elif not self.ccnc_lfa_steering:
+        if not self.adas_drv_interceptor:
+          can_sends.extend(hyundaicanfd.create_adrv_messages(self.packer, self.CAN, self.frame))
+      elif not (self.ccnc_lfa_steering or self.CP.flags & HyundaiFlags.CANFD_CAMERA_SCC):
         can_sends.extend(hyundaicanfd.create_fca_warning_light(self.packer, self.CAN, self.frame))
       if self.frame % 2 == 0:
         can_sends.append(hyundaicanfd.create_acc_control(self.packer, self.CAN, CC.enabled, self.accel_last, accel, stopping, CC.cruiseControl.override,
-                                                         set_speed_in_units, hud_control, self.lead_data, CS.main_cruise_enabled, self.tuning))
+                                                         set_speed_in_units, hud_control, self.lead_data, CS.main_cruise_enabled, self.tuning,
+                                                         camera_scc=bool(self.CP.flags & HyundaiFlags.CANFD_CAMERA_SCC)))
         self.accel_last = accel
     else:
       # button presses
