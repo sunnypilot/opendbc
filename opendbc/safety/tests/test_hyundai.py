@@ -519,5 +519,41 @@ class TestHyundaiNonSCCSafety_HEV_EV(TestHyundaiSafety):
   def _user_gas_msg(self, gas):
     values = {self.GAS_MSG[1]: gas}
     return self.packer.make_can_msg_safety(self.GAS_MSG[0], 0, values)
+@parameterized_class(LDA_BUTTON)
+class TestHyundaiLegacyLongitudinalSafety(TestHyundaiLongitudinalSafety):
+  # e.g. Kia Ceed PHEV 2021: legacy RX checks, but openpilot longitudinal
+  SAFETY_MODEL = CarParams.SafetyModel.hyundaiLegacy
+  SAFETY_PARAM = HyundaiSafetyFlags.LONG | HyundaiSafetyFlags.HYBRID_GAS
+
+  @classmethod
+  def setUpClass(cls):
+    if cls.__name__ == "TestHyundaiLegacyLongitudinalSafety":
+      raise unittest.SkipTest
+
+  def _user_gas_msg(self, gas):
+    values = {"CR_Vcu_AccPedDep_Pos": gas}
+    return self.packer.make_can_msg_safety("E_EMS11", 0, values)
+
+  def test_longitudinal_param_is_respected_in_legacy_mode(self):
+    prior_safety_mode = self.safety.get_current_safety_mode()
+    prior_safety_param = self.safety.get_current_safety_param()
+
+    try:
+      for safety_param, longitudinal in (
+        (0, False),
+        (HyundaiSafetyFlags.HYBRID_GAS, False),
+        (HyundaiSafetyFlags.LONG, True),
+        (HyundaiSafetyFlags.LONG | HyundaiSafetyFlags.HYBRID_GAS, True),
+      ):
+        with self.subTest("longitudinal", safety_param=safety_param):
+          self.safety.set_safety_hooks(CarParams.SafetyModel.hyundaiLegacy, safety_param)
+          self.safety.init_tests()
+          self.safety.set_controls_allowed(True)
+          self.assertEqual(longitudinal, self._tx(self._accel_msg(0)))
+    finally:
+      self.safety.set_safety_hooks(prior_safety_mode, prior_safety_param)
+      self.safety.init_tests()
+
+
 if __name__ == "__main__":
   unittest.main()
