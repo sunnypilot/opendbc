@@ -14,6 +14,7 @@ from opendbc.car import DT_CTRL, Bus, structs
 from opendbc.car.hyundai.hyundaicanfd import CanBus
 from opendbc.car.hyundai.values import HyundaiFlags
 from opendbc.sunnypilot.car.hyundai.lead_data_ext import LEAD_DISTANCE_MAX
+from opendbc.sunnypilot.car.hyundai.lfa_alt import ACI_INACTIVE, create_lfa_alt
 from opendbc.sunnypilot.car.hyundai.values import HyundaiFlagsSP
 
 LFA_PRESS_FRAMES = 2  # 20 ms
@@ -73,6 +74,27 @@ def create_lkas(packer, CP, CAN, lkas, lat_active, apply_torque, lfa_button):
 
   lkas_msg = "LKAS_ALT" if CP.flags & HyundaiFlags.CANFD_LKA_STEER_MSG_ALT else "LKAS"
   return packer.make_can_msg(lkas_msg, CAN.ACAN, values)
+
+
+def create_lkas_angle_standby(packer, CAN, lkas, enabled, apply_angle, lfa_button):
+  values = {k: v for k, v in lkas.items() if k != "COUNTER"}
+
+  values.update({
+    "LKA_OptUsmSta": 0,
+    "LKA_RcgSta": 0,
+    "LKA_SysIndReq": 2 if enabled else 1,
+    "LKA_SysWrn": 0,
+    "LKA_UsmMod": 0,
+    "StrTqReqVal": 0,
+    "ActToiSta": 0,
+    "Damping_Gain": 100,
+    "LKAS_ANGLE_ACTIVE": ACI_INACTIVE,
+    "ADAS_StrAnglReqVal": apply_angle,
+    "ADAS_ACIAnglTqRedcGainVal": 0,
+    "LFA_BUTTON": 1 if lfa_button else 0,
+  })
+
+  return packer.make_can_msg("LKAS_ALT", CAN.ACAN, values)
 
 
 def create_lfahda_cluster(packer, CAN, msg_1e0, enabled, lfa_icon):
@@ -167,6 +189,8 @@ class AdasDrvInterceptorCarController:
   packer: CANPacker
   frame: int
   lfa_icon: int
+  lfa_alt_steering: bool
+  apply_angle_last: float
   lead_hidden_slot: str | None
   update_lead_handover: Callable[..., None]
 
@@ -196,11 +220,17 @@ class AdasDrvInterceptorCarController:
     lfa_button = self.adas_drv_lfa_press(hud)
     opt_bus = self.CAN.ECAN if self.adas_drv_alt_routing else self.CAN.ACAN
 
-    can_sends = [
-      create_intercept_msg(self.packer, opt_bus, self.CP.openpilotLongitudinalControl),
-      create_lfa(self.packer, self.CAN, CS.adas_drv_lfa, CC.latActive, apply_steer_req, apply_torque, lfa_button),
-      create_lkas(self.packer, self.CP, self.CAN, CS.lkas, apply_steer_req, apply_torque, lfa_button),
-    ]
+    can_sends = [create_intercept_msg(self.packer, opt_bus, self.CP.openpilotLongitudinalControl)]
+
+    if self.lfa_alt_steering:
+      can_sends.append(create_lfa_alt(self.packer, self.CAN, apply_steer_req, self.apply_angle_last, apply_torque))
+      if self.CP.flags & HyundaiFlags.CANFD_LKA_STEER_MSG_ALT:
+        can_sends.append(create_lkas_angle_standby(self.packer, self.CAN, CS.lkas, CC.enabled, self.apply_angle_last, lfa_button))
+    else:
+      can_sends.extend([
+        create_lfa(self.packer, self.CAN, CS.adas_drv_lfa, CC.latActive, apply_steer_req, apply_torque, lfa_button),
+        create_lkas(self.packer, self.CP, self.CAN, CS.lkas, apply_steer_req, apply_torque, lfa_button),
+      ])
 
     if self.frame % 5 == 0 and not self.adas_drv_ccnc:
       can_sends.append(create_lfahda_cluster(self.packer, self.CAN, CS.msg_1e0, CC.enabled, self.lfa_icon))

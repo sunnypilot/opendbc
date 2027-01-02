@@ -10,7 +10,8 @@ from opendbc.can import CANPacker
 from opendbc.car import Bus, gen_empty_fingerprint, structs
 from opendbc.car.hyundai.hyundaicanfd import CanBus
 from opendbc.car.hyundai.interface import CarInterface
-from opendbc.car.hyundai.values import CAR, DBC
+from opendbc.car.hyundai.values import CAR, DBC, HyundaiFlags
+from opendbc.safety.tests.libsafety import libsafety_py
 from opendbc.sunnypilot.car.hyundai.values import HyundaiFlagsSP
 
 ACAN, ECAN = 0, 1
@@ -44,6 +45,39 @@ class TestAdasDrvInterceptor(unittest.TestCase):
           CI.update([])
           sends = CI.apply(structs.CarControl().as_reader(), structs.CarControlSP(), 0)[1]
           self.assertEqual([(bus, 0x4F if long else 0x03)], [(src, dat[7]) for addr, dat, src in sends if addr == 0x1256])
+
+  def test_angle_steering(self):
+    car = CAR.GENESIS_GV80_2025
+    safety = libsafety_py.libsafety
+    self.addCleanup(safety.set_current_safety_param_sp, 0)
+
+    for bus in (ACAN, ECAN):
+      for long in (False, True):
+        with self.subTest(bus=bus, long=long):
+          fingerprint = gen_empty_fingerprint()
+          fingerprint[2] = {0x110: 32}
+          fingerprint[bus][0x1258] = 64
+          CP = CarInterface.get_params(car, fingerprint, [], long, False, False)
+          CP_SP = CarInterface.get_params_sp(CP, car, fingerprint, [], long, False, False)
+          self.assertEqual(long, CP.openpilotLongitudinalControl)
+          self.assertTrue(CP.flags & HyundaiFlags.CANFD_LKA_STEER_MSG_ALT)
+          self.assertTrue(CP_SP.flags & HyundaiFlagsSP.CCNC)
+
+          safety.set_current_safety_param_sp(CP_SP.safetyParam)
+          safety.set_safety_hooks(structs.CarParams.SafetyModel.hyundaiCanfd, CP.safetyConfigs[-1].safetyParam)
+          safety.init_tests()
+          safety.set_controls_allowed(True)
+
+          CI = CarInterface(CP, CP_SP)
+          CC = structs.CarControl(enabled=True, latActive=True, longActive=long).as_reader()
+          sent = set()
+          for i in range(10):
+            CI.update([])
+            for addr, dat, src in CI.apply(CC, structs.CarControlSP(), i * 10_000_000)[1]:
+              sent.add((addr, src))
+              self.assertTrue(safety.safety_tx_hook(libsafety_py.make_CANPacket(addr, src, dat)), hex(addr))
+          expected = {(0xCB, ECAN), (0x110, ACAN), (0x161, ECAN), (0x162, ECAN), (0x1256, bus)}
+          self.assertEqual(expected | ({(0x1A0, ECAN)} if long else set()), sent)
 
   def test_parser(self):
     for ccnc, msg, attr in ((True, "CCNC_0x161", "msg_161"), (False, "LFAHDA_CLUSTER", "msg_1e0")):

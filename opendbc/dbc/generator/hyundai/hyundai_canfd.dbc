@@ -1,4 +1,5 @@
 CM_ "IMPORT _hyundai_canfd_common.dbc";
+CM_ "IMPORT _hyundai_canfd_hda2_cam_unknown.dbc";
 CM_ "IMPORT _hyundai_canfd_sunnypilot.dbc";
 
 BO_ 53 ACCELERATOR: 32 XXX
@@ -217,9 +218,9 @@ BO_ 298 LFA: 16 ADRV
  SG_ FCA_ESA_WrnSta : 93|1@1+ (1,0) [0|7] "" ADRV
  SG_ FCA_ESA_CtrlSta : 101|1@1+ (1,0) [0|7] "" ADRV
  SG_ NEW_SIGNAL_1 : 69|1@1+ (1,0) [0|1] "" XXX
- SG_ NEW_SIGNAL_2 : 77|2@0+ (1,0) [0|3] "" XXX
- SG_ NEW_SIGNAL_3 : 82|14@1+ (1,0) [0|16383] "" XXX
- SG_ NEW_SIGNAL_4 : 96|8@1+ (1,0) [0|255] "" XXX
+ SG_ LKAS_ANGLE_ACTIVE : 77|2@0+ (1,0) [0|3] "" XXX
+ SG_ ADAS_StrAnglReqVal : 82|14@1- (0.1,0) [0|176.7] "Deg" GW_RGW,MDPS,SFA
+ SG_ ADAS_ACIAnglTqRedcGainVal : 96|8@1+ (0.004,0) [0|1] "" GW_RGW,MDPS,SFA
  SG_ Damping_Gain : 104|8@1+ (1,0) [0|255] "" CGW
 
 BO_ 304 GEAR_SHIFTER: 16 XXX
@@ -396,7 +397,9 @@ BO_ 416 SCC_CONTROL: 32 ADRV
  SG_ ACCMode : 68|3@1+ (1,0) [0|7] "" XXX
  SG_ ZEROS_9 : 71|5@1+ (1,0) [0|15] "" XXX
  SG_ CRUISE_STANDSTILL : 76|1@1+ (1,0) [0|1] "" XXX
- SG_ ZEROS_5 : 77|11@1+ (1,0) [0|2047] "" XXX
+ SG_ ZEROS_5 : 77|3@1+ (1,0) [0|7] "" XXX
+ SG_ ObjGap : 80|3@1+ (1,0) [0|7] "" XXX
+ SG_ ZEROS_11 : 83|5@1+ (1,0) [0|31] "" XXX
  SG_ DISTANCE_SETTING : 88|3@1+ (1,0) [0|3] "" XXX
  SG_ ZEROS_8 : 95|5@0+ (1,0) [0|31] "" XXX
  SG_ VSetDis : 103|8@0+ (1,0) [0|255] "km/h or mph" XXX
@@ -415,7 +418,7 @@ BO_ 416 SCC_CONTROL: 32 ADRV
  SG_ ZEROS_4 : 183|4@0+ (1,0) [0|63] "" XXX
  SG_ StopReq : 184|1@0+ (1,0) [0|1] "" XXX
  SG_ ZEROS_3 : 191|7@0+ (1,0) [0|127] "" XXX
- SG_ NEW_SIGNAL_15 : 192|11@1+ (0.1,0) [0|204.7] "m" XXX
+ SG_ TARGET_DISTANCE : 192|11@1+ (0.1,0) [0|204.7] "m" XXX
  SG_ ZEROS_2 : 207|5@0+ (1,0) [0|63] "" XXX
  SG_ ZEROS : 215|48@0+ (1,0) [0|281474976710655] "" XXX
 
@@ -865,7 +868,9 @@ CM_ SG_ 282 FR_CMR_SCCEquipSta "This signal indicates equipment for SCC";
 CM_ SG_ 282 FR_CMR_ReqADASMapMsgVal "This signal indicates an ADAS map message request from FR_CMR to H_U. Each bit indicates the request messages as follows. - Bit 0 : H_U_NAVI_V2_STUB_E - Bit 1 : HU_NAVI_V2_PROSHORT_E_00 (곡률) - Bit 2 : HU_NAVI_V2_PROSHORT_E_00 (곡률 외 정보)";
 CM_ SG_ 282 FR_CMR_SwVer1Val "This signal indicates a major version of FR_CMR software. If FR_CMR software version is A.00, 'A' and '00' mean major and minor version respectively.";
 CM_ SG_ 282 FR_CMR_SwVer2Val "This signal indicates a minor version of FR_CMR software. If FR_CMR software version is A.00, 'A' and '00' mean major and minor version respectively.";
-CM_ BO_ 298 "This message controls steering and alerts regarding lateral control. Formerly known as LFA. Node is flagged as ADRV, but in reality this signal can be seen from either the FR_CMR (front camera) or the ADRV (adas ecu) for some trims.";
+CM_ BO_ 298 "This message controls steering and alerts regarding lateral control. Formerly known as LFA.
+
+Node is flagged as ADRV, but in reality this signal can be seen from either the FR_CMR (front camera) or the ADRV (adas ecu) for some trims.";
 CM_ SG_ 298 LKA_OptUsmSta "LKA_OptionUsmStatus ##2G##LDW_LKA - LKA11 - CF_LKA_Opt_USM";
 CM_ SG_ 298 LKA_RcgSta "LKA_RecognitionStatus ##2G##LDW_LKA - LKA11 - CF_LKA_LaneRecogState";
 CM_ SG_ 298 LKA_LHLnWrnSta "LKA_LHLaneWarningStatus ##2G##LDW_LKA - LKA11 - CF_LKA_LHWarning";

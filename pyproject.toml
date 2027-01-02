@@ -60,6 +60,7 @@ check-hidden = true
 line-length = 160
 indent-width = 2
 target-version="py311"
+exclude = ["**/*.ipynb"]
 
 [tool.ruff.lint]
 preview = true
@@ -99,6 +100,9 @@ flake8-implicit-str-concat.allow-multiline=false
 [tool.ty.environment]
 # examples are scripts that import their siblings
 extra-paths = ["examples"]
+
+[tool.ty.src]
+exclude = ["**/*.ipynb"]
 
 [tool.ty.analysis]
 # compiled extension without type information

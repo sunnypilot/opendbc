@@ -2,7 +2,8 @@ import numpy as np
 from opendbc.car import CanBusBase
 from opendbc.car.crc import CRC16_XMODEM
 from opendbc.car.hyundai.values import HyundaiFlags
-from opendbc.sunnypilot.car.hyundai.lead_data_ext import LeadData
+from opendbc.sunnypilot.car.hyundai.lead_data_ext import LeadData, camera_scc_hud, canfd_lead_hud
+from opendbc.sunnypilot.car.hyundai.values import HyundaiFlagsSP
 
 
 class CanBus(CanBusBase):
@@ -36,17 +37,30 @@ class CanBus(CanBusBase):
     return self._cam
 
 
-def create_steering_messages(packer, CP, CAN, enabled, lat_active, apply_torque, lkas_icon):
+def create_steering_messages(packer, CP, CP_SP, CAN, enabled, lat_active, apply_torque, apply_angle, lkas_icon):
   values = {
     "LKA_OptUsmSta": 2,
-    "LKA_SysIndReq": lkas_icon,
+    "LKA_SysIndReq": 2 if enabled else 1,
     "StrTqReqVal": apply_torque,
     "LKA_SysWrn": 0,
     "ActToiSta": 1 if lat_active else 0,
     "LKA_UsmMod": 0,  # hide LKAS settings
-    "LKA_RcgSta": 0,
+    "LKA_RcgSta": 0,  # lane recognition status (0 for "not recognized")
     "Damping_Gain": 100,  # can potentially tuned for better perf [3, 200]
   }
+
+  # Angle control doesn't support using LFA yet
+  if CP_SP.flags & HyundaiFlagsSP.CANFD_ANGLE_STEERING:
+    # LKAS messages take priority over LFA messages on HDA2.
+    values |= {
+      "LKA_OptUsmSta": 0,  # TODO: not used by the stock system
+      "StrTqReqVal": 0,  # we don't use torque
+      "ActToiSta": 0,  # we don't use torque
+      "LKA_RcgSta": 3 if lat_active else 0,
+      "ADAS_StrAnglReqVal": apply_angle,
+      "LKAS_ANGLE_ACTIVE": 2 if lat_active else 1,
+      "ADAS_ACIAnglTqRedcGainVal": apply_torque if lat_active else 0,
+    }
 
   ret = []
   if CP.flags & HyundaiFlags.CANFD_LKA_STEER_MSG:
@@ -126,7 +140,7 @@ def create_lfahda_cluster(packer, CAN, enabled, lfa_icon):
 
 
 def create_acc_control(packer, CAN, enabled, accel_last, accel, stopping, gas_override, set_speed, hud_control,
-                       lead_data: LeadData, main_cruise_enabled, tuning):
+                       lead_data: LeadData, main_cruise_enabled, tuning, camera_scc=False):
   jerk = 5
   jn = jerk / 50
   if not enabled or gas_override:
@@ -145,15 +159,18 @@ def create_acc_control(packer, CAN, enabled, accel_last, accel, stopping, gas_ov
     "JerkLowerLimit": tuning.jerk_lower,
     "JerkUpperLimit": tuning.jerk_upper,
 
-    "ACC_ObjDist": int(lead_data.lead_distance),
+    "ACC_ObjDist": lead_data.lead_distance,
     "ACC_ObjRelSpd": lead_data.lead_rel_speed,
     "ObjValid": int(not lead_data.lead_visible),
-    "SCC_ObjSta": 0 if not (enabled and lead_data.lead_visible) else (1 if gas_override else 2),
     "SET_ME_2": 0x4,
     "SET_ME_3": 0x3,
     "SET_ME_TMP_64": 0x64,
-    "DISTANCE_SETTING": hud_control.leadDistanceBars,
   }
+  values.update(canfd_lead_hud(enabled, gas_override, main_cruise_enabled, hud_control, lead_data))
+
+  # the camera's own SCC_CONTROL sets these; its ADRV_0x160 is forwarded on camera SCC
+  if camera_scc:
+    values.update(camera_scc_hud(enabled, lead_data))
 
   return packer.make_can_msg("SCC_CONTROL", CAN.ECAN, values)
 
