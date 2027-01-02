@@ -1657,6 +1657,17 @@
     ],
     "package": "Highway Driving Assist"
   },
+  "Hyundai Ioniq 5 N (with HDA II) 2024-25": {
+    "platform": "HYUNDAI_IONIQ_5",
+    "make": "Hyundai",
+    "brand": "hyundai",
+    "model": "Ioniq 5 N (with HDA II)",
+    "year": [
+      "2024",
+      "2025"
+    ],
+    "package": "Highway Driving Assist II"
+  },
   "Hyundai Ioniq 6 (with HDA II) 2023-24": {
     "platform": "HYUNDAI_IONIQ_6",
     "make": "Hyundai",
@@ -1808,6 +1819,19 @@
     "model": "Kona Electric (with HDA II, Korea only)",
     "year": [
       "2023"
+    ],
+    "package": "Smart Cruise Control (SCC)"
+  },
+  "Hyundai Kona Electric (without HDA II) 2024-27": {
+    "platform": "HYUNDAI_KONA_EV_2ND_GEN",
+    "make": "Hyundai",
+    "brand": "hyundai",
+    "model": "Kona Electric (without HDA II)",
+    "year": [
+      "2024",
+      "2025",
+      "2026",
+      "2027"
     ],
     "package": "Smart Cruise Control (SCC)"
   },
@@ -2089,6 +2113,17 @@
     ],
     "package": "All"
   },
+  "Hyundai Tucson Plug-in Hybrid (without HDA II) 2025-26": {
+    "platform": "HYUNDAI_TUCSON_4TH_GEN",
+    "make": "Hyundai",
+    "brand": "hyundai",
+    "model": "Tucson Plug-in Hybrid (without HDA II)",
+    "year": [
+      "2025",
+      "2026"
+    ],
+    "package": "Smart Cruise Control (SCC)"
+  },
   "Hyundai Veloster 2019-20": {
     "platform": "HYUNDAI_VELOSTER",
     "make": "Hyundai",
@@ -2153,6 +2188,27 @@
     "model": "Carnival (China only)",
     "year": [
       "2023"
+    ],
+    "package": "Smart Cruise Control (SCC)"
+  },
+  "Kia Carnival (with HDA II, Australia only) 2025": {
+    "platform": "KIA_CARNIVAL_4TH_GEN",
+    "make": "Kia",
+    "brand": "hyundai",
+    "model": "Carnival (with HDA II, Australia only)",
+    "year": [
+      "2025"
+    ],
+    "package": "Highway Driving Assist II"
+  },
+  "Kia Carnival (without HDA II) 2025-26": {
+    "platform": "KIA_CARNIVAL_4TH_GEN",
+    "make": "Kia",
+    "brand": "hyundai",
+    "model": "Carnival (without HDA II)",
+    "year": [
+      "2025",
+      "2026"
     ],
     "package": "Smart Cruise Control (SCC)"
   },
@@ -2277,6 +2333,27 @@
       "2019"
     ],
     "package": "No Smart Cruise Control (Non-SCC)"
+  },
+  "Kia K4 (with HDA II) 2025": {
+    "platform": "KIA_K4_2025",
+    "make": "Kia",
+    "brand": "hyundai",
+    "model": "K4 (with HDA II)",
+    "year": [
+      "2025"
+    ],
+    "package": "Highway Driving Assist II"
+  },
+  "Kia K4 (without HDA II) 2025-26": {
+    "platform": "KIA_K4_2025",
+    "make": "Kia",
+    "brand": "hyundai",
+    "model": "K4 (without HDA II)",
+    "year": [
+      "2025",
+      "2026"
+    ],
+    "package": "Smart Cruise Control (SCC)"
   },
   "Kia K5 2021-24": {
     "platform": "KIA_K5_2021",

@@ -2,6 +2,9 @@
 from opendbc.car.structs import CarParams
 from opendbc.car.volkswagen.values import CAR
 
+from opendbc.sunnypilot.car.fingerprints_ext import merge_fw_versions
+from opendbc.sunnypilot.car.volkswagen.fingerprints_ext import FW_VERSIONS_EXT
+
 Ecu = CarParams.Ecu
 
 # TODO: Sharan Mk2 EPS and DQ250 auto trans both require KWP2000 support for fingerprinting
@@ -1388,3 +1391,5 @@ FW_VERSIONS = {
     ],
   },
 }
+
+FW_VERSIONS = merge_fw_versions(FW_VERSIONS, FW_VERSIONS_EXT)

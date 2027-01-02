@@ -395,6 +395,10 @@ routes = [
   CarTestRoute("832a633bd4e730a0/00000114--ced749ff8b", HYUNDAI.HYUNDAI_SONATA_2024, segment=16),  # 2025, ccNC, LFA steering
   CarTestRoute("832a633bd4e730a0/00000117--b6875236d6", HYUNDAI.HYUNDAI_SONATA_2024, segment=10),  # 2025, ccNC, LFA steering, openpilot longitudinal
   CarTestRoute("20f0af20ed379890/00000005--d3298862a0", HYUNDAI.KIA_CARNIVAL_4TH_GEN, segment=3),  # 2026 hybrid, ccNC, LKA steering, stock SCC 0x1AA resume
+  CarTestRoute("2ac7ae3b5eca1976/000000ce--4dc9f7dfa1", HYUNDAI.KIA_CARNIVAL_4TH_GEN, segment=1),  # 2025 diesel, AUS RHD, ccNC, LKA steering
+  CarTestRoute("f9723880df602bb1/00000001--b6b5015cbc", HYUNDAI.KIA_CARNIVAL_4TH_GEN, segment=8),  # 2025, ccNC, LFA steering
+  CarTestRoute("55f4b0b2a8ba8b0e/00000002--1aed8c8b25", HYUNDAI.KIA_CARNIVAL_4TH_GEN, segment=40),  # 2026, ccNC, LFA steering, openpilot longitudinal
+  CarTestRoute("acd9494bc2ae2ef5/00000006--e61eb069b2", HYUNDAI.HYUNDAI_IONIQ_5, segment=20),  # 2025 Ioniq 5 N, ccNC, LKA steering
   CarTestRoute("cea5d2d878f58ed3/00000338--f08b04f3d4", HYUNDAI.HYUNDAI_TUCSON_4TH_GEN, segment=18),  # 2026, ccNC, LFA steering
   CarTestRoute("cea5d2d878f58ed3/0000033e--b7b976ba96", HYUNDAI.HYUNDAI_TUCSON_4TH_GEN, segment=18),  # 2026, ccNC, LFA steering, openpilot longitudinal
   CarTestRoute("bb89d880ca0a4249/000000f8--ac95d3364a", HYUNDAI.HYUNDAI_TUCSON_4TH_GEN),  # 2025 hybrid, ccNC, LFA steering
@@ -403,10 +407,16 @@ routes = [
   CarTestRoute("c36828a00b81bdab/000000e2--04a43142f7", HYUNDAI.HYUNDAI_KONA_2ND_GEN, segment=8),  # 2025, ccNC, LFA steering, openpilot longitudinal
   CarTestRoute("97ca61196eb73e0d/000001cf--44d7ac5bbd", HYUNDAI.HYUNDAI_KONA_2ND_GEN, segment=4),  # 2024 hybrid, ccNC, LFA steering
   CarTestRoute("97ca61196eb73e0d/000001ce--5d54b9e55d", HYUNDAI.HYUNDAI_KONA_2ND_GEN, segment=1),  # 2024 hybrid, ccNC, LFA steering, openpilot longitudinal
+  CarTestRoute("6bb60ccda0ac419f/00000009--8ac9bb9aa6", HYUNDAI.HYUNDAI_KONA_EV_2ND_GEN, segment=3),  # 2026, ccNC, LFA steering
+  CarTestRoute("a05260eacb90d080/0000007d--62ab86c9c2", HYUNDAI.HYUNDAI_KONA_EV_2ND_GEN, segment=1),  # 2027, ccNC, LFA steering, openpilot longitudinal
+  CarTestRoute("61f6fb27f4fb043a/0000016b--7bd84ef1c1", HYUNDAI.KIA_NIRO_EV_2ND_GEN, segment=39),  # 2025, LKA steering
   CarTestRoute("34b196abd2f01c39/00000123--68511c9256", HYUNDAI.KIA_SORENTO_2024, segment=3),  # 2024, ccNC, LFA steering
   CarTestRoute("34b196abd2f01c39/00000124--5e041abe8a", HYUNDAI.KIA_SORENTO_2024, segment=4),  # 2024, ccNC, LFA steering, openpilot longitudinal
   CarTestRoute("415d7fc6ef23a1a0/00000000--a4bc2d5b94", HYUNDAI.KIA_SORENTO_2024, segment=15),  # 2024, ccNC, LKA steering
   CarTestRoute("e2b8af08229071ce/00000247--1642b67095", HYUNDAI.KIA_K5_2025, segment=5),  # 2025, ccNC, LFA steering
   CarTestRoute("e2b8af08229071ce/00000248--40549ac74e", HYUNDAI.KIA_K5_2025, segment=18),  # 2025, ccNC, LFA steering, openpilot longitudinal
+  CarTestRoute("dd919736d2352c19/000001e8--9bbd22eeec", HYUNDAI.KIA_K4_2025, segment=7),  # 2025, ccNC, LFA steering
+  CarTestRoute("d2772640ef89faa3/00000143--adb1e2946a", HYUNDAI.KIA_K4_2025, segment=2),  # 2026, ccNC, LFA steering, openpilot longitudinal
+  CarTestRoute("ac30936e794b297a/00000002--23ba1e334f", HYUNDAI.KIA_K4_2025, segment=12),  # 2025, ccNC, LKA steering
   CarTestRoute("8bae07514ce06ad4/00000008--9f43d90441", CHRYSLER.RAM_HD_5TH_GEN),  # 2024 Ram HD with alt cruise buttons
 ]
