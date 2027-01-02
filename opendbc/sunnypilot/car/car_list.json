@@ -2324,6 +2324,16 @@
     ],
     "package": "No Smart Cruise Control (Non-SCC)"
   },
+  "Kia K4 (with HDA II) 2025": {
+    "platform": "KIA_K4_2025",
+    "make": "Kia",
+    "brand": "hyundai",
+    "model": "K4 (with HDA II)",
+    "year": [
+      "2025"
+    ],
+    "package": "Highway Driving Assist II"
+  },
   "Kia K4 (without HDA II) 2025-26": {
     "platform": "KIA_K4_2025",
     "make": "Kia",
