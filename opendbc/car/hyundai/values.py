@@ -812,7 +812,7 @@ class CAR(Platforms):
     [
       HyundaiCarDocs("Genesis GV70 (2.5T Trim, without HDA II) 2026", "All", car_parts=CarParts.common([CarHarness.hyundai_a])),
     ],
-    CarSpecs(wheelbase=2.875, steerRatio=15.2),
+    CarSpecs(wheelbase=2.875, steerRatio=16.2),
   )
   GENESIS_GV70_ELECTRIFIED_2ND_GEN = HyundaiCanFDPlatformConfig(
     [
