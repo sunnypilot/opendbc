@@ -138,7 +138,7 @@ static const AngleSteeringParams *hyundai_get_angle_params(uint8_t model_id) {
       .wheelbase = 2.875,
     },
 
-    // [12] KIA_CARNIVAL_4TH_GEN (HDA II / hybrid, angle steering) — wb=3.09, sr=14.23, centerToFront=0.4*wb
+    // [12] KIA_CARNIVAL_4TH_GEN — wb=3.09, sr=14.23
     [HYUNDAI_ANGLE_MODEL_KIA_CARNIVAL_4TH_GEN] = {
       .slip_factor = -0.0005428097785959385,
       .steer_ratio = 14.23,
