@@ -39,6 +39,7 @@ class HyundaiAngleSteeringModel:
   GENESIS_GV70_E_2ND_GEN = 9
   HYUNDAI_AZERA_HEV_7TH = 10
   GENESIS_GV70_2ND_GEN = 11
+  KIA_CARNIVAL_4TH_GEN = 12
 
 
 # Mapping from CAR platform name → angle steering model ID.
