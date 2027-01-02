@@ -5,6 +5,7 @@ from opendbc.car.ford.fordcan import CanBus
 from opendbc.car.ford.values import DBC, CarControllerParams, FordFlags
 from opendbc.car.interfaces import CarStateBase
 
+from opendbc.sunnypilot.car.ford.carstate_ext import get_speed_limit
 from opendbc.sunnypilot.car.ford.mads import MadsCarState
 
 ButtonType = structs.CarState.ButtonEvent.Type
@@ -119,11 +120,12 @@ class CarState(CarStateBase, MadsCarState):
       *create_button_events(self.distance_button, prev_distance_button, {1: ButtonType.gapAdjustCruise}),
       *create_button_events(self.lc_button, prev_lc_button, {1: ButtonType.lkas}),
     ]
+    ret_sp.speedLimit = get_speed_limit(cp_cam)
     return ret, ret_sp
 
   @staticmethod
   def get_can_parsers(CP, CP_SP):
     return {
       Bus.pt: CANParser(DBC[CP.carFingerprint][Bus.pt], [], CanBus(CP).main),
-      Bus.cam: CANParser(DBC[CP.carFingerprint][Bus.pt], [], CanBus(CP).camera),
+      Bus.cam: CANParser(DBC[CP.carFingerprint][Bus.pt], [("Traffic_RecognitnData", float("nan"))], CanBus(CP).camera),
     }
