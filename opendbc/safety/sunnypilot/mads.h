@@ -116,6 +116,8 @@ inline void m_update_control_state(void) {
   if (allowed && safety.m_mads_state.system_enabled && safety.m_mads_state.controls_requested_lateral && !safety.controls_allowed_lateral) {
     safety.m_mads_state.controls_requested_lateral = false;
     safety.controls_allowed_lateral = true;
+    // A grant after a brake pause can occur without a new button or cruise edge.
+    safety.heartbeat_engaged_mads_mismatches = 0U;
     safety.m_mads_state.current_disengage.active_reason = MADS_DISENGAGE_REASON_NONE;
     safety.m_mads_state.current_disengage.pending_reasons = MADS_DISENGAGE_REASON_NONE;
   }
