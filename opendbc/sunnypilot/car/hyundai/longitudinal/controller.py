@@ -195,7 +195,7 @@ class LongitudinalController:
     if self.stopping:
       self.desired_accel = 0.0
     else:
-      self.desired_accel = float(np.clip(self.accel_cmd, CarControllerParams.ACCEL_MIN, CarControllerParams.ACCEL_MAX))
+      self.desired_accel = self.accel_cmd
 
     # Apply jerk-limited integration to get smooth acceleration
     if not self.CP.radarUnavailable:
@@ -252,7 +252,7 @@ class LongitudinalController:
 
     actuators = CC.actuators
     long_control_state = actuators.longControlState
-    self.accel_cmd = CC.actuators.accel
+    self.accel_cmd = float(np.clip(actuators.accel, CarControllerParams.ACCEL_MIN, CarControllerParams.ACCEL_MAX))
 
     self.get_stopping_state(actuators)
     self.calculate_jerk(CC, CS, long_control_state)
