@@ -277,4 +277,12 @@ FW_VERSIONS_EXT = {
       b'\xf1\x00SX2EMFC  AT USA LHD 1.00 1.02 99211-BF000 230823',
     ],
   },
+  CAR.GENESIS_GV80: {
+    (Ecu.fwdCamera, 0x7c4, None): [
+      b'\xf1\x00JX1 MFC  AT EUR LHD 1.00 1.01 99211-T6110 210603',
+    ],
+    (Ecu.fwdRadar, 0x7d0, None): [
+      b'\xf1\x00JX1_ SCC -----      1.00 1.01 99110-T6100         ',
+    ],
+  },
 }
