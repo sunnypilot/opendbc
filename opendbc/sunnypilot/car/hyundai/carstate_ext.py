@@ -104,8 +104,7 @@ class CarStateExt(AdasDrvInterceptorCarState):
         self.mdps = copy.copy(cp.vl["MDPS"])
         self.cruise_info = copy.copy(cp_cam.vl["SCC_CONTROL"])
         # reading a message adds it to the parser, and one the car doesn't send is never valid
-        if not self.CP.flags & HyundaiFlags.CANFD_ALT_BUTTONS:
-          self.cruise_buttons_msg = copy.copy(cp.vl["CRUISE_BUTTONS"])
+        self.cruise_buttons_msg = copy.copy(cp.vl[self.cruise_btns_msg_canfd])
       self.msg_161 = copy.copy(cp_hud.vl["CCNC_0x161"])
       self.msg_162 = copy.copy(cp_hud.vl["CCNC_0x162"])
 
