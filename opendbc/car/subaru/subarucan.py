@@ -299,7 +299,7 @@ def create_preglobal_steering_control(packer, frame, apply_torque, steer_req):
   return packer.make_can_msg("ES_LKAS", CanBus.main, values)
 
 
-def create_preglobal_es_distance(packer, cruise_button, es_distance_msg):
+def create_preglobal_es_distance(packer, cruise_button, es_distance_msg, long=None, enabled=False):
   values = {s: es_distance_msg[s] for s in [
     "Cruise_Throttle",
     "Signal1",
@@ -321,9 +321,73 @@ def create_preglobal_es_distance(packer, cruise_button, es_distance_msg):
   ]}
 
   values["Cruise_Button"] = cruise_button
+
+  if long is not None:
+    values["Cruise_Throttle"] = long.throttle
+    # always 1 on stock, 2 was seen commanding full throttle
+    values["Signal1"] = 1
+    values["Cruise_Brake_Active"] = long.brake > 0
+    values["Cruise_Fault"] = 0
+    if enabled:
+      # bit 1 cancels cruise when the camera's ACC drops out at low speed, bit 0 is only set below 20 mph
+      values["Signal2"] = int(values["Signal2"]) & 1
+
   values["Checksum"] = subaru_preglobal_checksum(packer, values, "ES_Distance")
 
   return packer.make_can_msg("ES_Distance", CanBus.main, values)
+
+
+def create_preglobal_es_status(packer, es_status_msg, long_active, long):
+  values = {
+    "COUNTER": es_status_msg["COUNTER"],
+    "Cruise_Activated": long_active,
+    "Brake": long.brake > 0 if long_active else es_status_msg["Brake"],
+    "Cruise_RPM": long.rpm,
+  }
+  values["Checksum"] = subaru_preglobal_checksum(packer, values, "ES_Status", checksum_byte=4)
+
+  return packer.make_can_msg("ES_Status", CanBus.main, values)
+
+
+def create_preglobal_es_brake(packer, es_brake_msg, long_active, long):
+  values = {
+    "SET_1": es_brake_msg["SET_1"],
+    "COUNTER": es_brake_msg["COUNTER"],
+    "Cruise_Activated": long_active,
+    "Brake_Pressure": long.brake,
+    "Cruise_Brake_Active": long.brake > 0,
+    "Cruise_Brake_Lights": long.brake_lamp,
+    # the camera faults if the car doesn't acknowledge its collision warning
+    "PCB_Warning": es_brake_msg["PCB_Warning"],
+    "PCB_Warning_2": es_brake_msg["PCB_Warning_2"],
+  }
+  values["Checksum"] = subaru_preglobal_checksum(packer, values, "ES_Brake")
+
+  return packer.make_can_msg("ES_Brake", CanBus.main, values)
+
+
+def preglobal_odd_parity(dat, parity_bit):
+  # the car's own messages have odd parity over the whole frame
+  dat = bytearray(dat)
+  if int.from_bytes(dat, "little").bit_count() % 2 == 0:
+    dat[parity_bit // 8] ^= 1 << (parity_bit % 8)
+  return bytes(dat)
+
+
+def create_preglobal_brake_type(packer, brake_type_msg, es_brake_msg):
+  values = dict(brake_type_msg)
+  values["Brake_Cruise_On"] = es_brake_msg["Cruise_Brake_Active"]
+  values["Brake_Light"] = bool(values["Brake_Light"] or es_brake_msg["Cruise_Brake_Lights"])
+
+  addr, dat, bus = packer.make_can_msg("Brake_Type", CanBus.camera, values)
+  return addr, preglobal_odd_parity(dat, 7), bus
+
+
+def create_preglobal_throttle(packer, throttle_msg, gas_tap):
+  addr, dat, bus = packer.make_can_msg("Throttle", CanBus.camera, throttle_msg)
+  dat = bytearray(dat)
+  dat[0] = dat[0] or gas_tap
+  return addr, preglobal_odd_parity(dat, 63), bus
 
 
 def subaru_checksum(address: int, sig, d: bytearray) -> int:
