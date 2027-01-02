@@ -131,10 +131,10 @@ static const AngleSteeringParams *hyundai_get_angle_params(uint8_t model_id) {
       .wheelbase = 2.895,
     },
 
-    // [11] GENESIS_GV70_2ND_GEN — wb=2.875, sr=16.2
+    // [11] GENESIS_GV70_2ND_GEN — wb=2.875, sr=13.9
     [HYUNDAI_ANGLE_MODEL_GENESIS_GV70_2ND_GEN] = {
       .slip_factor = -0.0005834025618289021,
-      .steer_ratio = 16.2,
+      .steer_ratio = 13.9,
       .wheelbase = 2.875,
     },
 
