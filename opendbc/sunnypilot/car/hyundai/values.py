@@ -15,6 +15,7 @@ class HyundaiSafetyFlagsSP:
   HAS_LDA_BUTTON = 4
   NON_SCC = 8
   CCNC = 16
+  ADAS_DRV_ECU_INTERCEPTOR = 32
   CANFD_LFA_ALT_STEER = 64
   CANFD_ANGLE_STEERING = 128
 
@@ -78,5 +79,9 @@ class HyundaiFlagsSP(IntFlag):
   SPEED_LIMIT_AVAILABLE = 2 ** 9  # platforms with speed limit data available
   HAS_LKAS12 = 2 ** 10
   CCNC = 2 ** 11
-  CANFD_LFA_ALT_STEER = 2 ** 13  # angle steering straight to the MDPS on LFA_ALT, no ADAS ECU in between
+  CANFD_LFA_ALT_STEER = 2 ** 13  # angle steering straight to the MDPS on LFA_ALT
   CANFD_ANGLE_STEERING = 2 ** 14
+  ADAS_ECU_INTERCEPTOR = 2 ** 15
+  ALT_ROUTING = 2 ** 16
+  RADAR_TRACKS = 2 ** 18
+  RADAR_TRACKS_3A5 = 2 ** 19
