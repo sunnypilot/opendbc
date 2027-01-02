@@ -269,7 +269,7 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
         desired_angle = self.apply_angle_last + smooth_delta
 
       apply_angle = apply_steer_angle_limits_vm(desired_angle, self.apply_angle_last, v_ego_raw, CS.out.steeringAngleDeg, CC.latActive, self.params, self.VM)
-      self._unwind_rate_last = (apply_angle - prev_apply_angle) if CC.latActive else 0.0
+      self._unwind_rate_last = (apply_angle - prev_apply_angle) if (CC.latActive and apply_angle is not None) else 0.0
 
       # if we are not the baseline model, we use the baseline model for further limits to prevent a panda block since it is hardcoded for baseline model.
       # if self.CP.carFingerprint != ANGLE_SAFETY_BASELINE_MODEL:
